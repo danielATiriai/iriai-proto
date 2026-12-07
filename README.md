@@ -2,7 +2,7 @@
 
 ## Specs and plans
 
-Do not add or maintain specs or plans in this repository. Open or update a PR in [iriai-spec](https://github.com/danielATiriai/iriai-spec) for product decisions, design, or implementation plans, and link the spec PR from the implementation PR. [Imported decisions and plans](https://github.com/danielATiriai/iriai-spec/blob/main/iriai-proto/legacy-specs/README.md)
+Do not add or maintain specs or plans in this repository. Open or update a PR in [iriai-spec](https://github.com/danielATiriai/iriai-spec) for product decisions, design, or implementation plans, and link the spec PR from the implementation PR. [Imported decisions and plans](https://github.com/danielATiriai/iriai-spec/blob/main/iriai-proto/legacy-specs/SPEC.md)
 
 Record contracts for IriaiProto, the first namespace of PlaceProto: the event sidecar, the shared Location definition, fixtures and the named-place list. Releases are pinned git tags; services and apps consume a tag, never a floating latest.
 
