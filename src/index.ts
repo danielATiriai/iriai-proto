@@ -22,3 +22,15 @@ export {
   type SeedList,
   type SeedRecords,
 } from './seeds.js'
+export {
+  applyLocationEvidence,
+  matchLocation,
+  queryPostLocations,
+  type LocationAssociation,
+  type LocationBounds,
+  type LocationEvidence,
+  type LocationHistory,
+  type LocationPoint,
+  type LocationSubject,
+} from './location-association.js'
+export { cleanupSidecars, type CleanupRecord, type CleanupRepository, type CleanupResult } from './sidecar-cleanup.js'

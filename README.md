@@ -81,3 +81,83 @@ One-time setup: an environment named `steward` with Daniel as required reviewer,
 To publish, run the **Publish seed events** workflow from `main` with the seed ids and `dry_run` unticked, then approve the `steward` environment. A seed already in the steward's repository (same source URL and start time) is reported, not written again, and the run prints its record keys.
 
 To correct a published seed, record its keys under `published` (`eventRkey`, `sidecarRkey`) in the seed list, edit the seed, and run the workflow again. The pair is rebuilt with the same keys and original `createdAt`, and whichever record changed is updated in place in one batch guarded by `swapCommit`; a recorded seed is never created twice, and one whose records are missing stops the run rather than being recreated. An unrecorded event from the same source at a different time also stops the run, since that is what an edited but unrecorded seed looks like, unless it is another seed in the list (a multi-day event is one seed per day sharing one source). `node scripts/publish-seeds.mjs --dry-run --seeds <id>` prints the records locally after `npm run build`.
+
+## Publisher cleanup
+
+Use `cleanupSidecars` in the authorized publisher. Supply a `CleanupRepository` scoped to
+one owner DID and the exact core write approved for removal. A write identifier must
+distinguish identical recreations, for example the commit that wrote that URI.
+
+```ts
+import { cleanupSidecars, type CleanupRepository } from '@iriai/proto'
+
+async function remove(repository: CleanupRepository, uri: string, write: string) {
+  const result = await cleanupSidecars(repository, { uri, write })
+  if (!result.complete) {
+    console.warn(result.reason, result.deniedCollections, result.remaining, result.uncertain)
+  }
+  return result
+}
+```
+
+The adapter scans all pages and collections at one verified revision, classifies
+records independently of untrusted claims, and includes denied matches. Mark
+ambiguous candidates `uncertain` and incomplete listings `complete: false`.
+`deleteAt` must enforce current grants and atomically compare the repository revision
+and write identities before deleting the batch. Return `conflict` for a failed
+comparison. The helper allows three write attempts, rereads after conflicts and
+requires a fresh empty check for success. A missing core permits orphan cleanup.
+Retry with the original write identity. A changed target stops the operation.
+Denied records may remain public. See the in-memory adapter in
+[test/sidecar-cleanup.test.ts](test/sidecar-cleanup.test.ts).
+
+## Reading Location associations
+
+Pass verified current originals and associations in public scope after applying
+visibility, retirement and mapping policy. The caller supplies owner, authorization,
+validity and mapping facts independently of record data. Use one current value per
+URI. Leave ambiguous mappings out. Calle 24 only reads these projections.
+
+```ts
+import { GEO, applyLocationEvidence, queryPostLocations } from '@iriai/proto'
+
+const owner = 'did:example:cafe'
+const collection = 'app.bsky.feed.post'
+const uri = `at://${owner}/${collection}/k`
+const post = { uri, owner, valid: true, visible: true, publishedAt: 1000,
+  mapping: { collection, kind: 'post' as const } }
+const tag = { uri: `at://${owner}/example.test.location/l1`, owner,
+  visible: true, authorized: true, subject: uri,
+  location: { $type: GEO, latitude: '37.752', longitude: '-122.418' } }
+const bounds = { south: 37, north: 38, west: -123, east: -122 }
+queryPostLocations([post], [tag], { bounds }) // one current match without history
+
+const history = applyLocationEvidence(new Map(), [
+  { uri: tag.uri, kind: 'create', order: 1 },
+  { uri, kind: 'delete', order: 2 },
+  { uri, kind: 'create', order: 3 },
+  { uri, kind: 'text', order: 4 },
+])
+queryPostLocations([post], [tag], { bounds, history }) // old point excluded
+queryPostLocations([post], [tag], { account: owner, history }) // Post still visible
+```
+
+Use a common numeric publication time unit for sorting. Only explicit validated
+geo points qualify for bounds. Results contain original URIs and matching points
+before grouping or paging. No Location is inferred or written.
+
+Keep the returned history map across rebuilds and pass it back to
+`applyLocationEvidence` for duplicate or late facts. Use stable safe-integer positions
+in verified repository order, equal for writes in one commit. Supply verified
+Post creations, deletions, classified edits and Location writes or removals.
+A failed read, partial listing, arrival time or changed CID cannot establish a
+deletion or classify an edit. Without evidence a snapshot can expose leftover
+tags. After known deletion supply the replacement create position. After a
+non-text or mixed edit supply the edit position. Tags need a verified write at
+or after the applicable boundaries. Text edits require no retagging or venue approval.
+
+For other mapped cores use `matchLocation` with the latest subject write order,
+CID, commit and verified coverage through the query revision. Supply the tag write
+order and a binding to that CID and subject commit. For joint writes use
+`{ cid, sameCommit: true }` and the verified tag commit. Snapshot presence alone
+cannot prove a joint write. The existing Event sidecar API remains available.
