@@ -1,5 +1,5 @@
 import { config, eventSidecarNsid } from './contracts.js'
-import { recordCollection } from './location-association.js'
+import { parseRecordAddress, recordCollection } from './location-association.js'
 
 /** Classification comes from the adapter, never from a record's own type claim. */
 export type CleanupRecord = { uri: string; write: string } & (
@@ -38,11 +38,11 @@ function references(record: CleanupRecord, target: string, repo: string): boolea
       return record.eventUri === target
     case 'link':
       if (!Array.isArray(record.endpoints) || record.endpoints.length !== 2 ||
-          !record.endpoints.every(uri => recordCollection(uri, repo))) return undefined
+          !parseRecordAddress(record.endpoints[0]) || !parseRecordAddress(record.endpoints[1])) return undefined
       return record.endpoints.includes(target)
     case 'facet':
     case 'location':
-      return recordCollection(record.subject, repo) ? record.subject === target : undefined
+      return parseRecordAddress(record.subject) ? record.subject === target : undefined
   }
 }
 

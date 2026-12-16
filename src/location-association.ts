@@ -2,17 +2,22 @@ import { isValidDid, isValidRecordKey, NSID } from '@atproto/syntax'
 import { GEO, resolveLocation } from './location.js'
 
 /** Shared exact DID record address check. No normalization or handle lookup. */
-export function recordCollection(uri: string, repo: string): string | undefined {
-  if (typeof uri !== 'string' || typeof repo !== 'string' || !isValidDid(repo)) return
+export function parseRecordAddress(uri: string): { repo: string; collection: string } | undefined {
+  if (typeof uri !== 'string') return
   const parts = uri.split('/')
   if (parts.length !== 5 || parts[0] !== 'at:' || parts[1] !== '' ||
-      parts[2] !== repo || !isValidRecordKey(parts[4])) return
+      !isValidDid(parts[2]) || !isValidRecordKey(parts[4])) return
   try {
     NSID.parse(parts[3])
-    return parts[3]
+    return { repo: parts[2], collection: parts[3] }
   } catch {
     return
   }
+}
+
+export function recordCollection(uri: string, repo: string): string | undefined {
+  const address = parseRecordAddress(uri)
+  if (address && address.repo === repo) return address.collection
 }
 
 /** Stable, comparable positions in verified repository order, never arrival times. */
@@ -93,18 +98,17 @@ function current(record: CurrentRecord, history?: History): boolean {
   return history?.deleted === undefined || (record.order ?? history.written ?? -1) > history.deleted
 }
 
-function eligible(core: LocationSubject, history?: History): boolean {
+function eligible(core: LocationSubject): boolean {
   const collection = recordCollection(core.uri, core.owner)
   return !!collection && core.valid === true && core.visible === true &&
-    core.mapping?.collection === collection && (core.mapping.kind === 'post' || core.mapping.kind === 'other') &&
-    current(core, history)
+    core.mapping?.collection === collection && (core.mapping.kind === 'post' || core.mapping.kind === 'other')
 }
 
 /** Validate one candidate against trusted current subject and association facts. */
 export function matchLocation(core: LocationSubject, tag: LocationAssociation, history?: LocationHistory): LocationPoint | undefined {
   const subject = history?.get(core.uri)
   const association = history?.get(tag.uri)
-  if (!eligible(core, subject) || !current(tag, association) || tag.authorized !== true ||
+  if (!eligible(core) || !current(core, subject) || !current(tag, association) || tag.authorized !== true ||
       tag.visible !== true || tag.owner !== core.owner || tag.subject !== core.uri ||
       tag.uri === core.uri || !recordCollection(tag.uri, core.owner)) return
 
@@ -149,7 +153,9 @@ export function queryPostLocations(
   const { account, bounds, history } = options
   const posts = new Map<string, LocationSubject>()
   for (const core of cores) {
-    if (core.mapping?.kind === 'post' && eligible(core, history?.get(core.uri)) &&
+    // A verified snapshot can establish ordinary visibility without a recreation order.
+    if (core.mapping?.kind === 'post' && eligible(core) &&
+        (core.order === undefined || current(core, history?.get(core.uri))) &&
         (account === undefined || core.owner === account)) posts.set(core.uri, core)
   }
   const matches = new Map<string, Map<string, LocationPoint>>()

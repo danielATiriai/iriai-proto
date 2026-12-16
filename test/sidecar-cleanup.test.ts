@@ -75,6 +75,31 @@ for (const collection of ['example.test.post', 'app.bsky.feed.post']) {
 const post = core('example.test.post')
 const tag = point(post.uri, 'l1')
 
+it('keeps foreign references and removes only links with an exact target endpoint', async () => {
+  const foreign = 'at://did:example:other/example.test.post/k'
+  const keep: CleanupRecord[] = [
+    point(foreign, 'foreign'),
+    { kind: 'facet', uri: uri(facet), subject: foreign, write: 'one' },
+    { kind: 'link', uri: uri('example.test.link', 'a'), write: 'one',
+      endpoints: [foreign, 'at://did:example:third/example.test.post/k'] },
+  ]
+  const repository = new Repository(...keep, post,
+    { kind: 'link', uri: uri('example.test.link', 'b'), write: 'one', endpoints: [post.uri, foreign] },
+    { kind: 'link', uri: uri('example.test.link', 'c'), write: 'one', endpoints: [foreign, post.uri] })
+  assert.equal((await cleanupSidecars(repository, post)).complete, true)
+  assert.deepEqual([...repository.records.values()], keep)
+})
+
+it('withholds a matching link when its other endpoint lacks a DID authority', async () => {
+  const link: CleanupRecord = { kind: 'link', uri: uri('example.test.link'), write: 'one',
+    endpoints: [post.uri, 'at://other.example/example.test.post/k'] }
+  const repository = new Repository(post, link)
+  const result = await cleanupSidecars(repository, post)
+  assert.equal(result.reason, 'uncertain')
+  assert.deepEqual(result.uncertain, [link.uri])
+  assert.deepEqual([...repository.records.values()], [link])
+})
+
 it('removes all matching legacy sidecars including orphans on retry', async () => {
   const event = core(config.communityEventCollection)
   const repository = new Repository(...['a', 'b'].map(key => ({

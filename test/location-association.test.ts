@@ -55,6 +55,14 @@ for (const [target, first] of [[menu, l3], [soup, l1]] as const) {
     assert.deepEqual(tags, snapshot)
   })
 
+  it(`${target.uri} remains visible without points when only deletion history is available`, () => {
+    const history = rebuild([fact(target, 3, 'delete')])
+    const options = { account: owner, history }
+    assert.deepEqual(queryPostLocations([target], [first], options), [{ uri: target.uri, points: [] }])
+    assert.deepEqual(queryPostLocations([target], [first], { ...options, bounds }), [])
+    assert.deepEqual(queryPostLocations([{ ...target, order: 2 }], [first], options), [])
+  })
+
   it(`${target.uri} excludes pre-deletion and uncertain tags on identical recreation and late replay`, () => {
     const tags = [first, second]
     const old = fact(first, 1, 'create')
