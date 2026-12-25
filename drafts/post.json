@@ -1,0 +1,89 @@
+{
+  "lexicon": 1,
+  "id": "{ns}.post",
+  "description": "A post by an account: words, with pictures or video in a media facet record of the same record key.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "A post. Only createdAt is required, so a post can be pictures alone.",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": [
+          "createdAt"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 30000,
+            "maxGraphemes": 3000,
+            "description": "The words of the post."
+          },
+          "langs": {
+            "type": "array",
+            "maxLength": 3,
+            "items": {
+              "type": "string",
+              "format": "language"
+            },
+            "description": "The languages of the text."
+          },
+          "about": {
+            "type": "array",
+            "items": {
+              "type": "ref",
+              "ref": "#subject"
+            },
+            "description": "Records this post is about, such as a place or an event."
+          },
+          "uris": {
+            "type": "array",
+            "items": {
+              "type": "ref",
+              "ref": "#link"
+            },
+            "description": "Links for the post, such as where it was first published."
+          },
+          "extra": {
+            "type": "unknown",
+            "description": "A detail that no format describes and that nothing reads, as an object this format does not describe. A reader keeps it and passes it on unchanged."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "Client-declared timestamp when the post was first published."
+          }
+        }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "required": [
+        "uri"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "at-uri"
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "description": "A link with an optional display name.",
+      "required": [
+        "uri"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 640
+        }
+      }
+    }
+  }
+}

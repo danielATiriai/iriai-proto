@@ -13,7 +13,8 @@ The record namespace is `app.iriai.proto` and is read from [`iriai-proto.config.
 | Path | What it is |
 |---|---|
 | `lexicons/app/iriai/proto/` | Our lexicons, generated from `authoring/`: `event` (the sidecar record) and `defs` (`eventView`, `eventVersion`) |
-| `lexicons/community/`, `lexicons/com/` | Vendored community schemas, unchanged, pinned by publisher URI and CID in `lexicons.json` (MIT, see `lexicons/community/LICENSE`) |
+| `lexicons/community/` | Vendored community schemas, unchanged, pinned by publisher URI and CID in `lexicons.json` (MIT, see `lexicons/community/LICENSE`) |
+| `lexicons/app/bsky/`, `lexicons/chat/`, `lexicons/com/`, `lexicons/tools/` | The Bluesky post schema and every schema it refers to, vendored and pinned the same way |
 | `fixtures/` | Valid and invalid sidecars for every Location variant, including an unknown variant that must round-trip unresolved |
 | `places/japantown.json` | The versioned named-place list for YC, stewarded by events.iriai.app |
 | `src/` | Shared code: `validateEventSidecar`, `checkLocation`, `resolveLocation`, `compatibilityLocations`, `namedPlaces` |
@@ -68,7 +69,7 @@ Then for each release:
 
 1. Every place in `places/japantown.json` has `coordinatesVerified: true`, and `CHANGELOG.md` has a section for the version in `package.json`.
 2. Push tag `v<version>`. The **Release** workflow checks the tagged commit, then waits for approval of the `release` environment.
-3. After approval it publishes our lexicons as `com.atproto.lexicon.schema` records from publisher.iriai.app, resolves them back through `_lexicon.proto.iriai.app`, writes `release-manifest.json` (commit, record URIs and CIDs, pins, tool versions, who approved) and creates the GitHub release with the checksummed bundle.
+3. After approval it publishes our lexicons (`node scripts/publish.mjs --list` names them) as `com.atproto.lexicon.schema` records from publisher.iriai.app, resolves them back through `_lexicon.proto.iriai.app`, writes `release-manifest.json` (commit, record URIs and CIDs, pins, tool versions, who approved) and creates the GitHub release with the checksummed bundle.
 
 The publisher app password is only in the `release` environment secret `PUBLISHER_APP_PASSWORD`.
 
@@ -81,6 +82,35 @@ One-time setup: an environment named `steward` with Daniel as required reviewer,
 To publish, run the **Publish seed events** workflow from `main` with the seed ids and `dry_run` unticked, then approve the `steward` environment. A seed already in the steward's repository (same source URL and start time) is reported, not written again, and the run prints its record keys.
 
 To correct a published seed, record its keys under `published` (`eventRkey`, `sidecarRkey`) in the seed list, edit the seed, and run the workflow again. The pair is rebuilt with the same keys and original `createdAt`, and whichever record changed is updated in place in one batch guarded by `swapCommit`; a recorded seed is never created twice, and one whose records are missing stops the run rather than being recreated. An unrecorded event from the same source at a different time also stops the run, since that is what an edited but unrecorded seed looks like, unless it is another seed in the list (a multi-day event is one seed per day sharing one source). `node scripts/publish-seeds.mjs --dry-run --seeds <id>` prints the records locally after `npm run build`.
+
+## Reading posts
+
+`readPosts` reads Bluesky posts (`app.bsky.feed.post`) and draft Iriai posts (`app.iriai.proto.post`) into one view: text, annotations, media and places. It never fetches or writes. The caller says who may see each record, and a record without that is left out.
+
+```ts
+import { readPosts } from '@iriai/proto'
+
+const owner = 'did:example:cafe'
+const uri = `at://${owner}/app.iriai.proto.post/3m9k2p7ysb22c`
+const { posts, empty } = readPosts({
+  posts: [{ uri, cid: postCid, owner, visible: true,
+    value: { $type: 'app.iriai.proto.post', text: 'Soup is back', createdAt: '2026-12-22T20:00:00Z' } }],
+  media: [{ uri: `at://${owner}/app.iriai.proto.media/3m9k2p7ysb22c`, cid: mediaCid, owner,
+    visible: true, authorized: true, value: mediaRecord }], // its `subject` is the post's uri
+  locations: [], // in the form queryPostLocations takes, below
+  unavailable: [], // CIDs of files known to be gone
+})
+posts[0].text // 'Soup is back'
+empty // how many posts were left out because they have neither text nor media
+```
+
+- `value` is the record as JSON. It is returned unchanged in `source`, where captions, link cards, quoted posts, labels and everything else the view does not show stay.
+- Posts come newest first. `account`, `bounds` and `history` work as in `queryPostLocations`.
+- A record that fails its schema is left out whole. An annotation with a wrong range is left out alone. An annotation of kind `unknown` is passed on and must not be rendered.
+- A file that is not in `unavailable` is shown, but nothing checked that it can be fetched. A size limit in a schema is not checked.
+- Reading a public post gives no right to publish it again.
+
+The Iriai post and Media formats are drafts in `drafts/`. They may change, they are not in the exported `lexicons`, and no release publishes them. Do not write records with them yet.
 
 ## Publisher cleanup
 
