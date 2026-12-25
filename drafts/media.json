@@ -1,7 +1,7 @@
 {
   "lexicon": 1,
   "id": "{ns}.media",
-  "description": "Media facet: the pictures and videos of another record in the same repository. Its record key is the subject's record key.",
+  "description": "Media facet: the pictures and videos of another record in the same repository. It has a record key of its own, and several can name one subject.",
   "defs": {
     "main": {
       "type": "record",
@@ -17,7 +17,7 @@
           "subject": {
             "type": "string",
             "format": "at-uri",
-            "description": "AT-URI of the record these media belong to, in the same repository, with the same record key."
+            "description": "AT-URI of the record these media belong to, in the same repository."
           },
           "items": {
             "type": "array",

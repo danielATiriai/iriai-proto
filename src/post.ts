@@ -110,7 +110,8 @@ export interface PostResult {
 }
 
 type Json = Record<string, any>
-type Item = Omit<PostMedia, 'source'>
+/** `posters` in order of preference. The first that is not known to be gone is shown. */
+type Item = Omit<PostMedia, 'source' | 'poster'> & { posters?: MediaFile[] }
 type Content = Pick<PostView, 'text' | 'langs' | 'annotations' | 'reply' | 'about' | 'links'> & { media: Item[] }
 
 const BLUESKY_POST = 'app.bsky.feed.post'
@@ -121,7 +122,7 @@ const MEDIA = `${config.namespace}.media`
 const drafts = new Lexicons(['post', 'media'].map((name): LexiconDoc =>
   JSON.parse(readFileSync(join(packageRoot, 'drafts', `${name}.json`), 'utf8').replaceAll('{ns}', config.namespace))))
 
-const POSTS = new Map<string, { schemas: Lexicons; decode: (record: Json) => Content }>([
+const POSTS = new Map<string, { schemas: Lexicons; decode: (record: Json, value: Json) => Content }>([
   [BLUESKY_POST, { schemas: lexicons, decode: blueskyPost }],
   [POST, { schemas: drafts, decode: nativePost }],
 ])
@@ -134,7 +135,7 @@ export function readPosts(query: PostQuery): PostResult {
   const { posts, media = [], locations = [], history, account, bounds } = query
   const unavailable = new Set(query.unavailable)
 
-  const facets = media.flatMap((record) => {
+  const facets = latest(media).flatMap((record) => {
     const read = record?.authorized === true ? readRecord(record, (collection) => (collection === MEDIA ? drafts : undefined)) : undefined
     if (!read) return []
     const items = attempt(() => read.record.items.flatMap(mediaItem) as Item[])
@@ -143,22 +144,20 @@ export function readPosts(query: PostQuery): PostResult {
 
   const shown = new Map<string, { view: PostView; core: LocationSubject }>()
   const empty = new Map<string, LocationSubject>()
-  for (const input of posts) {
+  for (const input of latest(posts)) {
     const read = readRecord(input, (collection) => POSTS.get(collection)?.schemas)
-    const content = read && attempt(() => POSTS.get(read.collection)!.decode(read.record))
-    if (!read || !content) continue
+    const content = read && attempt(() => POSTS.get(read.collection)!.decode(read.record, read.value as Json))
+    // The schema accepts some dates that are no instant here, such as a leap second.
+    const publishedAt = Date.parse(read?.record.createdAt)
+    if (!read || !content || Number.isNaN(publishedAt)) continue
     const { uri, cid, owner, collection, value } = read
     const joined = facets.filter((facet) => facet.owner === owner && facet.subject === uri)
     const items = [{ uri, cid, items: content.media }, ...joined].flatMap((from) =>
       from.items.flatMap((item) => available(item, unavailable)).map((item) => ({ ...item, source: { uri: from.uri, cid: from.cid } })))
-    const publishedAt = Date.parse(read.record.createdAt)
     const core: LocationSubject = {
       uri, owner, visible: true, valid: true, mapping: { collection, kind: 'post' }, publishedAt,
       ...(input.order !== undefined && { order: input.order }),
     }
-    // One current value per URI: the last one wins, as in queryPostLocations.
-    shown.delete(uri)
-    empty.delete(uri)
     if (!content.text.trim() && !items.length) {
       empty.set(uri, core)
       continue
@@ -176,6 +175,11 @@ export function readPosts(query: PostQuery): PostResult {
       .map(({ uri, points }) => ({ ...shown.get(uri)!.view, places: points })),
     empty: queryPostLocations([...empty.values()], [], { account, history }).length,
   }
+}
+
+/** One current input per URI: the last one wins, also when it is hidden or broken, so an older one never shows instead. */
+function latest<T extends SourceRecord>(records: readonly T[]): T[] {
+  return [...new Map(records.map((record) => [record?.uri, record])).values()]
 }
 
 /** Checks one input: complete, visible, at its own address, and valid in the schema of its collection. */
@@ -204,11 +208,11 @@ function attempt<T>(read: () => T): T | undefined {
   }
 }
 
-function blueskyPost(record: Json): Content {
+function blueskyPost(record: Json, value: Json): Content {
   return {
     text: record.text,
     langs: record.langs ?? [],
-    annotations: annotations(record.text, record.facets ?? []),
+    annotations: annotations(record.text, record.facets ?? [], value.facets),
     ...(record.reply && { reply: { root: strongRef(record.reply.root), parent: strongRef(record.reply.parent) } }),
     about: [],
     links: [],
@@ -231,78 +235,101 @@ function strongRef({ uri, cid }: Json): StrongRef {
   return { uri, cid }
 }
 
-function annotations(text: string, facets: Json[]): PostAnnotation[] {
+/** `originals` are the same facets before their blobs and links were decoded. */
+function annotations(text: string, facets: Json[], originals: Json[]): PostAnnotation[] {
   const bytes = Buffer.from(text)
   // A position inside a character points at a UTF-8 continuation byte.
   const whole = (at: number) => at === bytes.length || (bytes[at] & 0xc0) !== 0x80
-  return facets.flatMap(({ index: { byteStart, byteEnd }, features }) =>
+  return facets.flatMap(({ index: { byteStart, byteEnd }, features }, i) =>
     byteStart < byteEnd && byteEnd <= bytes.length && whole(byteStart) && whole(byteEnd)
-      ? [{ byteStart, byteEnd, features: features.map(feature) }]
+      ? [{ byteStart, byteEnd, features: features.map((value: Json, j: number) => feature(value, originals[i].features[j])) }]
       : [])
 }
 
-function feature(value: Json): PostFeature {
+function feature(value: Json, original: unknown): PostFeature {
   switch (value.$type) {
     case 'app.bsky.richtext.facet#link': return { kind: 'link', uri: value.uri }
     case 'app.bsky.richtext.facet#mention': return { kind: 'mention', did: value.did }
     case 'app.bsky.richtext.facet#tag': return { kind: 'tag', tag: value.tag }
-    default: return { kind: 'unknown', value }
+    default: return { kind: 'unknown', value: original }
   }
 }
 
+// Each kind is read by the fields its own schema has. The schema check passes over any other field unchecked.
+
 function blueskyMedia(embed: Json | undefined): Item[] {
-  // The schema check also accepts a main definition named in full.
-  switch (embed?.$type.replace(/#main$/, '')) {
-    case 'app.bsky.embed.images': return embed!.images.map(blobImage)
-    case 'app.bsky.embed.gallery':
-      return embed!.items.filter((item: Json) => item.$type === 'app.bsky.embed.gallery#image').map(blobImage)
-    case 'app.bsky.embed.video': return [blobVideo(embed!)]
-    case 'app.bsky.embed.recordWithMedia': return blueskyMedia(embed!.media)
-    default: return []
+  if (embed && isKind(embed, 'app.bsky.embed.recordWithMedia')) {
+    // Only the kinds this holds were checked, and it does not hold itself.
+    const { media } = embed
+    return isKind(media, 'app.bsky.embed.recordWithMedia') ? [] : blueskyMedia(media)
   }
+  if (!embed) return []
+  if (isKind(embed, 'app.bsky.embed.images')) return embed.images.map(blueskyImage)
+  if (isKind(embed, 'app.bsky.embed.gallery'))
+    return embed.items.filter((item: Json) => item.$type === 'app.bsky.embed.gallery#image').map(blueskyImage)
+  if (isKind(embed, 'app.bsky.embed.video')) return [{ kind: 'video', file: blobFile(embed.video, 'video/mp4'), ...shape(embed) }]
+  return []
+}
+
+/** The schema check also accepts a main definition named in full. */
+function isKind({ $type }: Json, nsid: string): boolean {
+  return $type === nsid || $type === `${nsid}#main`
+}
+
+function blueskyImage(item: Json): Item {
+  return { kind: 'image', file: blobFile(item.image, 'image/*'), ...shape(item) }
 }
 
 /** One item of a draft Media record, or none for a kind this reader does not know. */
 function mediaItem(item: Json): Item[] {
   switch (item.$type) {
-    case `${MEDIA}#image`: return [blobImage(item)]
-    case `${MEDIA}#video`: return [blobVideo(item)]
-    case `${MEDIA}#externalImage`: return [{ kind: 'image', file: externalFile(item), ...details(item) }]
-    case `${MEDIA}#externalVideo`: return [{ kind: 'video', file: externalFile(item), ...poster(item), ...details(item) }]
+    case `${MEDIA}#image`:
+      return [{ kind: 'image', file: blobFile(item.image, 'image/*'), ...shape(item), ...role(item), ...credit(item) }]
+    case `${MEDIA}#video`:
+      return [{ kind: 'video', file: blobFile(item.video, 'video/*'), posters: posterBlob(item), ...shape(item), ...credit(item) }]
+    case `${MEDIA}#externalImage`:
+      return [{ kind: 'image', file: externalFile(item, 'image/*'), ...shape(item), ...role(item), ...credit(item) }]
+    case `${MEDIA}#externalVideo`:
+      return [{
+        kind: 'video', file: externalFile(item, 'video/*'),
+        posters: [...posterBlob(item), ...(item.externalPoster ? [externalFile(item.externalPoster, 'image/*')] : [])],
+        ...shape(item), ...credit(item),
+      }]
     default: return []
   }
 }
 
-function blobImage(item: Json): Item {
-  return { kind: 'image', file: blobFile(item.image, 'image/'), ...details(item) }
+function posterBlob(item: Json): MediaFile[] {
+  return item.poster ? [blobFile(item.poster, 'image/*')] : []
 }
 
-function blobVideo(item: Json): Item {
-  return { kind: 'video', file: blobFile(item.video, 'video/'), ...poster(item), ...details(item) }
+function shape(item: Json): Partial<Item> {
+  return { ...pick(item, ['alt']), ...(item.aspectRatio && { aspectRatio: pick(item.aspectRatio, ['width', 'height']) }) }
 }
 
-function poster(item: Json): Pick<Item, 'poster'> {
-  if (item.poster) return { poster: blobFile(item.poster, 'image/') }
-  return item.externalPoster ? { poster: externalFile(item.externalPoster) } : {}
+function role(item: Json): Partial<Item> {
+  return pick(item, ['role'])
 }
 
-function details(item: Json): Partial<Item> {
-  return {
-    ...pick(item, ['alt', 'role']),
-    ...(item.aspectRatio && { aspectRatio: pick(item.aspectRatio, ['width', 'height']) }),
-    ...(item.credit && { credit: pick(item.credit, ['name', 'uri']) }),
-  }
+function credit(item: Json): Partial<Item> {
+  return item.credit ? { credit: pick(item.credit, ['name', 'uri']) } : {}
 }
 
-/** The schema's `accept`, which the schema check does not look at, is checked here. */
 function blobFile(blob: BlobRef, accept: string): MediaFile {
-  if (!blob.mimeType.startsWith(accept)) throw new Error(`expected ${accept}*, got ${blob.mimeType}`)
+  checkType(blob.mimeType, accept)
   // The oldest blobs give no size, which the library reads as -1.
   return { cid: blob.ref.toString(), mimeType: blob.mimeType, ...(blob.size >= 0 && { size: blob.size }) }
 }
 
-function externalFile(item: Json): MediaFile {
+function externalFile(item: Json, accept: string): MediaFile {
+  checkType(item.mimeType, accept)
   return pick(item, ['cid', 'mimeType', 'size', 'uri'])
+}
+
+/** The schema check does not look at a blob's `accept`, and a file kept elsewhere has none. */
+function checkType(mimeType: string, accept: string): void {
+  const fits = accept.endsWith('/*') ? mimeType.startsWith(accept.slice(0, -1)) : mimeType === accept
+  if (!fits) throw new Error(`expected ${accept}, got ${mimeType}`)
 }
 
 function pick<T>(from: Json, keys: string[]): T {
@@ -310,11 +337,10 @@ function pick<T>(from: Json, keys: string[]): T {
 }
 
 /** Drops an item whose file is known to be gone, and only the poster when that is gone. */
-function available(item: Item, unavailable: Set<string>): Item[] {
+function available({ posters = [], ...item }: Item, unavailable: Set<string>): Omit<PostMedia, 'source'>[] {
   if (unavailable.has(item.file.cid)) return []
-  if (!item.poster || !unavailable.has(item.poster.cid)) return [item]
-  const { poster: _gone, ...rest } = item
-  return [rest]
+  const poster = posters.find(({ cid }) => !unavailable.has(cid))
+  return [{ ...item, ...(poster && { poster }) }]
 }
 
 function compareBytes(a: string, b: string): number {

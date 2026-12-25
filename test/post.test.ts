@@ -112,7 +112,7 @@ it('3. leaves out an annotation whose range is wrong, and nothing else', () => {
 })
 
 it('3. passes on what it does not know without rendering it', () => {
-  const strange = { $type: 'example.test.facet#button', uri: 'https://elsewhere.example', nested: { a: 1 } }
+  const strange = { $type: 'example.test.facet#button', uri: 'https://elsewhere.example', nested: { a: 1, file: blob('F'), link: { $link: cid('L') }, bytes: { $bytes: 'AAEC' } } }
   const link = { $type: 'app.bsky.richtext.facet#link', uri: 'https://cafe.example', later: true }
   const value = { facets: [facet(0, 4, strange, link)], later: { b: 2 } }
   const view = only(bluesky(value))
@@ -246,6 +246,21 @@ describe('7. kinds of media', () => {
     assert.deepEqual(only(bluesky({ embed: gallery })).media[0].aspectRatio, ratio)
   })
 
+  it('Bluesky, with a quote inside a quote, which the schema does not check', () => {
+    for (const inner of [withMedia(images), withMedia({}), { $type: 'app.bsky.embed.recordWithMedia#main', media: { images: null } }]) {
+      assert.deepEqual(kinds(withMedia(inner)), [])
+    }
+  })
+
+  it('Bluesky, with fields that its schema does not have', () => {
+    const extra = { poster: 'https://files.example/P', externalPoster: 'P', role: 7, credit: 'Ana' }
+    for (const embed of [{ ...video, ...extra }, { ...images, images: [{ ...image('A'), ...extra }] }, { ...gallery, items: [{ ...gallery.items[0], ...extra }] }]) {
+      const [item, ...rest] = only(bluesky({ embed })).media
+      assert.equal(rest.length, 0)
+      assert.deepEqual(Object.keys(item).filter((key) => key in extra), [])
+    }
+  })
+
   const away = (name: string, mimeType: string) => ({ uri: `https://files.example/${name}`, cid: cid(name), mimeType, size: 7 })
   const file = { $type: `${MEDIA}#video`, video: blob('V', 'video/webm'), poster: blob('P'), alt: 'a pot', aspectRatio: ratio, credit: { name: 'Ana', uri: 'https://ana.example' } }
   const items = [
@@ -270,6 +285,29 @@ describe('7. kinds of media', () => {
   it('a missing poster leaves its video', () => {
     const view = only(post, { media: [media(post.uri, items)], unavailable: [cid('P'), cid('Q')] })
     assert.deepEqual(view.media.map(({ file, poster }) => [file.cid, poster]), [[cid('V'), undefined], [cid('A'), undefined], [cid('B'), undefined], [cid('W'), undefined]])
+  })
+
+  it('takes a role only from a picture, and a poster by address only from a video by address', () => {
+    const [video, , , videoAway] = items
+    const view = only(post, { media: [media(post.uri, [{ ...video, poster: undefined, externalPoster: 7, role: 7 }, { ...videoAway, role: 7 }])] })
+    assert.deepEqual(view.media.map(({ poster, role }) => [poster?.cid, role]), [[undefined, undefined], [cid('Q'), undefined]])
+  })
+
+  it('falls back to the poster by address when the stored one is gone', () => {
+    const both = { ...items[3], poster: blob('P') }
+    const poster = (unavailable: string[]) => only(post, { media: [media(post.uri, [both])], unavailable }).media[0].poster?.cid
+    assert.deepEqual([poster([]), poster([cid('P')]), poster([cid('P'), cid('Q')])], [cid('P'), cid('Q'), undefined])
+  })
+
+  it('a file by address of the wrong type leaves the Media record out', () => {
+    for (const wrong of [
+      { ...items[2], mimeType: 'video/mp4' },
+      { ...items[3], mimeType: 'text/html' },
+      { ...items[3], externalPoster: away('Q', 'video/mp4') },
+    ]) {
+      const view = only(post, { media: [media(post.uri, [wrong, picture('A')])] })
+      assert.deepEqual([view.text, view.media, view.source.media], ['menu', [], []])
+    }
   })
 
   it('an address or a wrong type in place of the video file leaves the Media record out', () => {
@@ -312,15 +350,31 @@ it('9. leaves out a broken record whole and does not count it', () => {
     bluesky({ text: 'x'.repeat(301) }),
     bluesky({ createdAt: 'yesterday' }),
     bluesky({ createdAt: undefined }),
+    // The schema accepts these two, and neither is an instant in JavaScript.
+    bluesky({ createdAt: '2016-12-31T23:59:60Z' }),
+    bluesky({ createdAt: '20261222T200000Z' }),
     bluesky({ $type: NATIVE }),
     bluesky({}, { cid: 'not a cid' }),
     bluesky({}, { uri: `at://cafe.example/${BLUESKY}/k` }),
     bluesky({}, { owner: 'did:example:other' }),
     bluesky({}, { uri: uriOf('example.test.post') }),
     bluesky({ embed: { $type: 'app.bsky.embed.images', images: [{ image: blob('V', 'video/mp4'), alt: '' }] } }),
+    bluesky({ embed: { $type: 'app.bsky.embed.video', video: blob('V', 'video/webm') } }),
   ]) {
     const { posts, empty } = read([broken, good])
     assert.deepEqual([posts.map(({ uri }) => uri), empty], [[good.uri], 0])
+  }
+})
+
+it('takes only the last of several inputs with one URI, also when that one is hidden or broken', () => {
+  const post = bluesky()
+  const texts = (last: PostRecord) => read([post, last]).posts.map(({ text }) => text)
+  assert.deepEqual(texts(bluesky({ text: 'Corrected' })), ['Corrected'])
+  for (const last of [bluesky({}, { visible: false }), bluesky({ text: 7 }), bluesky({ text: '' })]) assert.deepEqual(texts(last), [])
+  const shown = (last: MediaRecord) => files(post, { media: [media(post.uri, [picture('A')]), last] })
+  assert.deepEqual(shown(media(post.uri, [picture('B')])), [cid('B')])
+  for (const last of [media(post.uri, [picture('B')], { visible: false }), media(post.uri, [picture('B')], { authorized: false }), media(post.uri, [{ $type: `${MEDIA}#image` }])]) {
+    assert.deepEqual(shown(last), [])
   }
 })
 

@@ -95,7 +95,7 @@ const uri = `at://${owner}/app.iriai.proto.post/3m9k2p7ysb22c`
 const { posts, empty } = readPosts({
   posts: [{ uri, cid: postCid, owner, visible: true,
     value: { $type: 'app.iriai.proto.post', text: 'Soup is back', createdAt: '2026-12-22T20:00:00Z' } }],
-  media: [{ uri: `at://${owner}/app.iriai.proto.media/3m9k2p7ysb22c`, cid: mediaCid, owner,
+  media: [{ uri: `at://${owner}/app.iriai.proto.media/3m9k2q4wxt22d`, cid: mediaCid, owner,
     visible: true, authorized: true, value: mediaRecord }], // its `subject` is the post's uri
   locations: [], // in the form queryPostLocations takes, below
   unavailable: [], // CIDs of files known to be gone
@@ -106,7 +106,7 @@ empty // how many posts were left out because they have neither text nor media
 
 - `value` is the record as JSON. It is returned unchanged in `source`, where captions, link cards, quoted posts, labels and everything else the view does not show stay.
 - Posts come newest first. `account`, `bounds` and `history` work as in `queryPostLocations`.
-- A record that fails its schema is left out whole. An annotation with a wrong range is left out alone. An annotation of kind `unknown` is passed on and must not be rendered.
+- A record that fails its schema is left out whole, and so is one with a file of the wrong type or a date that is no instant, such as a leap second. When two inputs have the same `uri`, only the last one counts. An annotation with a wrong range is left out alone. An annotation of kind `unknown` is passed on and must not be rendered.
 - A file that is not in `unavailable` is shown, but nothing checked that it can be fetched. A size limit in a schema is not checked.
 - Reading a public post gives no right to publish it again.
 
