@@ -34,3 +34,17 @@ export {
   type LocationSubject,
 } from './location-association.js'
 export { cleanupSidecars, type CleanupRecord, type CleanupRepository, type CleanupResult } from './sidecar-cleanup.js'
+export {
+  readPosts,
+  type MediaFile,
+  type MediaRecord,
+  type PostAnnotation,
+  type PostFeature,
+  type PostMedia,
+  type PostQuery,
+  type PostRecord,
+  type PostResult,
+  type PostView,
+  type SourceRecord,
+  type StrongRef,
+} from './post.js'

@@ -1,0 +1,303 @@
+{
+  "lexicon": 1,
+  "id": "{ns}.media",
+  "description": "Media facet: the pictures and videos of another record in the same repository. It has a record key of its own, and several can name one subject.",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "The media of one subject record, in display order.",
+      "key": "any",
+      "record": {
+        "type": "object",
+        "required": [
+          "subject",
+          "items"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "AT-URI of the record these media belong to, in the same repository."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "union",
+              "closed": false,
+              "refs": [
+                "#image",
+                "#video",
+                "#externalImage",
+                "#externalVideo"
+              ]
+            },
+            "description": "The media, in display order."
+          }
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "description": "A picture stored as a blob in the repository's PDS.",
+      "required": [
+        "image"
+      ],
+      "properties": {
+        "image": {
+          "type": "blob",
+          "accept": [
+            "image/*"
+          ],
+          "description": "The picture."
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Alt text."
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 128,
+          "knownValues": [
+            "{ns}.media#flyer",
+            "{ns}.media#photo",
+            "{ns}.media#logo"
+          ],
+          "description": "What the picture is for."
+        },
+        "aspectRatio": {
+          "type": "ref",
+          "ref": "#aspectRatio"
+        },
+        "credit": {
+          "type": "ref",
+          "ref": "#credit"
+        }
+      }
+    },
+    "video": {
+      "type": "object",
+      "description": "A video stored as a blob in the repository's PDS, with an optional poster picture.",
+      "required": [
+        "video"
+      ],
+      "properties": {
+        "video": {
+          "type": "blob",
+          "accept": [
+            "video/*"
+          ],
+          "description": "The video."
+        },
+        "poster": {
+          "type": "blob",
+          "accept": [
+            "image/*"
+          ],
+          "description": "A still picture shown before the video plays."
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Alt text."
+        },
+        "aspectRatio": {
+          "type": "ref",
+          "ref": "#aspectRatio"
+        },
+        "credit": {
+          "type": "ref",
+          "ref": "#credit"
+        }
+      }
+    },
+    "externalImage": {
+      "type": "object",
+      "description": "A picture kept outside the repository, named by its address.",
+      "required": [
+        "uri",
+        "cid",
+        "mimeType",
+        "size"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "Where the file is."
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid",
+          "description": "CID of the file's bytes (CIDv1, raw, sha-256), the form of a blob's ref, so a reader can check the bytes it fetched."
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The file's media type."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The file's size in bytes."
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Alt text."
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 128,
+          "knownValues": [
+            "{ns}.media#flyer",
+            "{ns}.media#photo",
+            "{ns}.media#logo"
+          ],
+          "description": "What the picture is for."
+        },
+        "aspectRatio": {
+          "type": "ref",
+          "ref": "#aspectRatio"
+        },
+        "credit": {
+          "type": "ref",
+          "ref": "#credit"
+        }
+      }
+    },
+    "externalVideo": {
+      "type": "object",
+      "description": "A video kept outside the repository, named by its address, with an optional poster picture, stored as a blob or named by its address.",
+      "required": [
+        "uri",
+        "cid",
+        "mimeType",
+        "size"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "Where the file is."
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid",
+          "description": "CID of the file's bytes (CIDv1, raw, sha-256), the form of a blob's ref, so a reader can check the bytes it fetched."
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The file's media type."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The file's size in bytes."
+        },
+        "poster": {
+          "type": "blob",
+          "accept": [
+            "image/*"
+          ],
+          "description": "A still picture shown before the video plays."
+        },
+        "externalPoster": {
+          "type": "ref",
+          "ref": "#externalFile",
+          "description": "A still picture shown before the video plays, named by its address."
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "aspectRatio": {
+          "type": "ref",
+          "ref": "#aspectRatio"
+        },
+        "credit": {
+          "type": "ref",
+          "ref": "#credit"
+        }
+      }
+    },
+    "externalFile": {
+      "type": "object",
+      "description": "A file kept outside the repository, named by its address.",
+      "required": [
+        "uri",
+        "cid",
+        "mimeType",
+        "size"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "Where the file is."
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid",
+          "description": "CID of the file's bytes (CIDv1, raw, sha-256), the form of a blob's ref, so a reader can check the bytes it fetched."
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The file's media type."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The file's size in bytes."
+        }
+      }
+    },
+    "aspectRatio": {
+      "type": "object",
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "credit": {
+      "type": "object",
+      "description": "Who made the item and where it came from.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 640,
+          "description": "Who to credit."
+        },
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "Where it came from."
+        }
+      }
+    },
+    "flyer": {
+      "type": "token",
+      "description": "An event's flyer."
+    },
+    "photo": {
+      "type": "token",
+      "description": "A photo."
+    },
+    "logo": {
+      "type": "token",
+      "description": "A logo."
+    }
+  }
+}
