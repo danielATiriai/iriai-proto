@@ -1,6 +1,7 @@
 {
   "version": 1,
   "lexicons": [
+    "app.bsky.feed.post",
     "community.lexicon.calendar.event",
     "community.lexicon.calendar.rsvp",
     "community.lexicon.location.address",
