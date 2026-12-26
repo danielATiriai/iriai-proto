@@ -4,6 +4,7 @@
   "appId": 6063727,
   "phase": "active",
   "baseBranches": [
-    "main"
+    "main",
+    "staging"
   ]
 }
