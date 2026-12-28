@@ -105,7 +105,9 @@ it('3. leaves out an annotation whose range is wrong, and nothing else', () => {
     const post = bluesky({ text, facets: [facet(start, end), good] })
     const view = only(post)
     assert.equal(view.text, text)
-    assert.deepEqual(view.annotations.map(({ byteStart, byteEnd }) => [byteStart, byteEnd]), [[0, 5]], `${start} to ${end}`)
+    assert.deepEqual(view.annotations, [
+      { byteStart: 0, byteEnd: 5, features: [{ kind: 'link', uri: 'https://cafe.example' }] },
+    ], `${start} to ${end}`)
     assert.deepEqual(view.source.value, bluesky({ text, facets: [facet(start, end), good] }).value)
   }
   assert.equal(only(bluesky({ text, facets: [facet(0, 9)] })).annotations.length, 1)
@@ -124,11 +126,11 @@ it('3. passes on what it does not know without rendering it', () => {
 })
 
 describe('4. media', () => {
-  const embed = { $type: 'app.bsky.embed.images', images: [image('A'), image('B')] }
+  const withImages = () => bluesky({ embed: { $type: 'app.bsky.embed.images', images: [image('A'), image('B')] } })
   const facets = (subject: string) => [media(subject, [picture('D')], { uri: uriOf(MEDIA, '2'), cid: cid('m2') }), media(subject, [picture('C')], { uri: uriOf(MEDIA, '1'), cid: cid('m1') })]
 
   it('puts embedded media first and Media records after it, by URI', () => {
-    const post = bluesky({ embed })
+    const post = withImages()
     const view = only(post, { media: facets(post.uri) })
     const item = (name: string, uri: string, from: string) => ({ kind: 'image', file: { cid: cid(name), mimeType: 'image/png', size: 9 }, alt: `alt ${name}`, source: { uri, cid: from } })
     assert.deepEqual(view.media, [
@@ -141,10 +143,27 @@ describe('4. media', () => {
   })
 
   it('drops a missing file and keeps the order and the text', () => {
-    const post = bluesky({ embed })
+    const post = withImages()
     const view = only(post, { media: facets(post.uri), unavailable: [cid('B'), cid('C')] })
     assert.deepEqual(view.media.map(({ file }) => file.cid), [cid('A'), cid('D')])
     assert.equal(view.text, 'Soup is back')
+    assert.deepEqual(view.source.value, withImages().value)
+    assert.deepEqual(view.source.media, facets(post.uri).reverse().map(({ uri, cid, value }) => ({ uri, cid, value })))
+  })
+
+  it('ignores visibility and authorization claimed inside a record', () => {
+    const hidden = bluesky({ visible: true }, { visible: false })
+    assert.deepEqual(read([hidden]), { posts: [], empty: 0 })
+
+    const post = bluesky()
+    const allowed = media(post.uri, [picture('A')])
+    const denied: MediaRecord = {
+      uri: uriOf(MEDIA, 'denied'), cid: cid('denied'), owner, visible: true, authorized: false,
+      value: { $type: MEDIA, subject: post.uri, items: [picture('X')], authorized: true },
+    }
+    const view = only(post, { media: [denied, allowed] })
+    assert.deepEqual(view.media.map(({ file }) => file.cid), [cid('A')])
+    assert.deepEqual(view.source.media, [{ uri: allowed.uri, cid: allowed.cid, value: allowed.value }])
   })
 
   it('takes nothing from a foreign, hidden, unauthorized or wrong-subject record', () => {
@@ -171,6 +190,15 @@ describe('5. places', () => {
   const nearby = (tags: LocationAssociation[], posts = [soup, menu], facts: LocationEvidence[] = []) =>
     read(posts, { locations: tags, bounds, history: applyLocationEvidence(new Map(), facts) }).posts.map(({ uri }) => uri)
   const fact = (uri: string, order: number, kind: LocationEvidence['kind']) => ({ uri, order, kind })
+
+  it('keeps the two restaurant posts independent when one tag is removed', () => {
+    const soupTag = place(soup.uri)
+    const placeTag = place(uriOf('example.test.place'), 'l2')
+    const menuTag = place(menu.uri, 'l3')
+    assert.deepEqual(nearby([soupTag, placeTag, menuTag]), [soup.uri, menu.uri])
+    assert.deepEqual(nearby([placeTag, menuTag]), [menu.uri])
+    assert.deepEqual(read([soup, menu], { account: owner, locations: [placeTag, menuTag] }).posts.map(({ uri }) => uri), [soup.uri, menu.uri])
+  })
 
   for (const post of [soup, menu]) {
     const tag = place(post.uri)
