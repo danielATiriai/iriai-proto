@@ -91,13 +91,3 @@ export function resolveLocation(location: unknown): ResolvedLocation {
       return { status: 'unresolved', reason: 'unknown-variant', type: String(loc.$type) }
   }
 }
-
-/**
- * The community event's `locations` array is a compatibility copy written by
- * PlaceProto from the sidecar location. Only variants the community event
- * union knows are copied.
- */
-export function compatibilityLocations(location: unknown): unknown[] {
-  const type = (location as Record<string, unknown> | null)?.$type
-  return isKnownLocationType(type) ? [structuredClone(location)] : []
-}

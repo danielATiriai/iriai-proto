@@ -1,4 +1,4 @@
-import { config, eventSidecarNsid } from './contracts.js'
+import { config } from './contracts.js'
 import { parseRecordAddress, recordCollection } from './location-association.js'
 
 /** Classification comes from the adapter, never from a record's own type claim. */
@@ -33,7 +33,7 @@ function references(record: CleanupRecord, target: string, repo: string): boolea
     case 'core': return false
     case 'uncertain': return undefined
     case 'legacy':
-      if (recordCollection(record.uri, repo) !== eventSidecarNsid ||
+      if (recordCollection(record.uri, repo) !== `${config.namespace}.event` ||
           recordCollection(record.eventUri, repo) !== config.communityEventCollection) return undefined
       return record.eventUri === target
     case 'link':

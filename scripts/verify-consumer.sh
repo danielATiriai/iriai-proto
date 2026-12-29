@@ -18,3 +18,15 @@ cd "$work"
 npm ci --no-audit --no-fund
 npm run build
 npm start
+
+# Install the compiled package separately so missing runtime files cannot
+# resolve against this checkout.
+cd "$root"
+npm run build
+archive=$(npm pack --silent --pack-destination "$work")
+mkdir "$work/packed"
+cp examples/consumer/packed.mjs "$work/packed/"
+cd "$work/packed"
+printf '{"private":true}\n' > package.json
+npm install --no-save --no-audit --no-fund "../$archive"
+node packed.mjs

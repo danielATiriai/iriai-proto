@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { cidForRawHash } from '@atproto/lex-data'
 import {
-  GEO, applyLocationEvidence, config, lexicons, readPosts,
-  type LocationAssociation, type LocationEvidence, type MediaRecord, type PostQuery, type PostRecord,
+  GEO, applyLocationEvidence, config, defsNsid, lexicons, readPosts,
+  type LocationAssociation, type LocationEvidence, type PostQuery, type PostRecord,
 } from '../src/index.js'
 import { packageRoot } from '../src/contracts.js'
 
@@ -15,7 +15,6 @@ import { packageRoot } from '../src/contracts.js'
 const owner = 'did:example:cafe'
 const BLUESKY = 'app.bsky.feed.post'
 const NATIVE = `${config.namespace}.post`
-const MEDIA = `${config.namespace}.media`
 const createdAt = '2026-12-22T20:00:00Z'
 const cid = (name: string) => cidForRawHash(createHash('sha256').update(name).digest()).toString()
 const blob = (name: string, mimeType = 'image/png') => ({ $type: 'blob', ref: { $link: cid(name) }, mimeType, size: 9 })
@@ -28,12 +27,9 @@ function record(collection: string, value: object, more: Partial<PostRecord> = {
 }
 const bluesky = (value: object = {}, more?: Partial<PostRecord>) => record(BLUESKY, { text: 'Soup is back', ...value }, more)
 const native = (value: object = {}, more?: Partial<PostRecord>) => record(NATIVE, value, more)
-function media(subject: string, items: object[], more: Partial<MediaRecord> = {}): MediaRecord {
-  return { value: { $type: MEDIA, subject, items }, uri: uriOf(MEDIA), cid: cid('media'), owner, visible: true, authorized: true, ...more }
-}
-const picture = (name: string) => ({ $type: `${MEDIA}#image`, ...image(name) })
-const place = (subject: string, key = 'l1'): LocationAssociation => ({
-  uri: uriOf('example.test.location', key), owner, subject, visible: true, authorized: true,
+const picture = (name: string) => ({ $type: `${defsNsid}#image`, ...image(name) })
+const place = (subject: string, key = subject.split('/').at(-1)): LocationAssociation => ({
+  uri: uriOf(`${config.namespace}.location`, key), owner, subject, visible: true, authorized: true,
   location: { $type: GEO, latitude: '37', longitude: '-122' },
 })
 const bounds = { south: 36, north: 38, west: -123, east: -121 }
@@ -64,11 +60,11 @@ it('1. reads two originals, each with its own address, text and references', () 
     {
       uri: soup.uri, cid: soup.cid, owner, collection: BLUESKY, text: ' Café ☕ ', langs: ['fr', 'en'], createdAt: '2026-12-22T20:00:00.000Z',
       annotations: [{ byteStart: 1, byteEnd: 6, features: [{ kind: 'link', uri: 'https://cafe.example' }] }],
-      reply, about: [], links: [], media: [], places: [], source: { value: soup.value, media: [] },
+      reply, about: [], links: [], media: [], places: [], source: { value: soup.value },
     },
     {
       uri: menu.uri, cid: menu.cid, owner, collection: NATIVE, text: announcement, langs: ['es', 'en'], createdAt: '2026-12-22T20:00:00.000Z',
-      annotations: [], about, links: uris, media: [], places: [], source: { value: menu.value, media: [] },
+      annotations: [], about, links: uris, media: [], places: [], source: { value: menu.value },
     },
   ])
   assert.equal(posts[0].source.value, soup.value)
@@ -125,67 +121,34 @@ it('3. passes on what it does not know without rendering it', () => {
   assert.deepEqual([post.links, post.about, (post.source.value as { extra: unknown }).extra], [[], [], extra])
 })
 
-describe('4. media', () => {
-  const withImages = () => bluesky({ embed: { $type: 'app.bsky.embed.images', images: [image('A'), image('B')] } })
-  const facets = (subject: string) => [media(subject, [picture('D')], { uri: uriOf(MEDIA, '2'), cid: cid('m2') }), media(subject, [picture('C')], { uri: uriOf(MEDIA, '1'), cid: cid('m1') })]
+describe('4. inline media', () => {
+  const post = native({ text: 'Menu', media: ['A', 'B', 'C'].map(picture) })
 
-  it('puts embedded media first and Media records after it, by URI', () => {
-    const post = withImages()
-    const view = only(post, { media: facets(post.uri) })
-    const item = (name: string, uri: string, from: string) => ({ kind: 'image', file: { cid: cid(name), mimeType: 'image/png', size: 9 }, alt: `alt ${name}`, source: { uri, cid: from } })
-    assert.deepEqual(view.media, [
-      item('A', post.uri, post.cid), item('B', post.uri, post.cid),
-      item('C', uriOf(MEDIA, '1'), cid('m1')), item('D', uriOf(MEDIA, '2'), cid('m2')),
-    ])
-    assert.deepEqual(view.source.media, facets(post.uri).reverse().map(({ uri, cid, value }) => ({ uri, cid, value })))
-    const menu = native({ text: 'menu' })
-    assert.deepEqual(files(menu, { media: facets(menu.uri) }), [cid('C'), cid('D')])
+  it('drops only unavailable files and keeps the text and order', () => {
+    assert.deepEqual(files(post, { unavailable: [cid('B')] }), [cid('A'), cid('C')])
+    const view = only(post, { unavailable: ['A', 'B', 'C'].map(cid) })
+    assert.equal(view.text, 'Menu')
+    assert.deepEqual(view.media, [])
+    assert.equal(view.source.value, post.value)
   })
 
-  it('drops a missing file and keeps the order and the text', () => {
-    const post = withImages()
-    const view = only(post, { media: facets(post.uri), unavailable: [cid('B'), cid('C')] })
-    assert.deepEqual(view.media.map(({ file }) => file.cid), [cid('A'), cid('D')])
-    assert.equal(view.text, 'Soup is back')
-    assert.deepEqual(view.source.value, withImages().value)
-    assert.deepEqual(view.source.media, facets(post.uri).reverse().map(({ uri, cid, value }) => ({ uri, cid, value })))
+  it('ignores even a visible authorized legacy Media record', () => {
+    const old = { ...record(`${config.namespace}.media`, { subject: post.uri, items: [picture('D')] }), authorized: true }
+    for (const claim of [old, { ...old, visible: false }, { ...old, authorized: false }, { ...old, owner: 'did:example:other' }]) {
+      const query = { posts: [post, claim], media: [claim] }
+      assert.deepEqual(readPosts(query), read([post]))
+    }
   })
 
-  it('ignores visibility and authorization claimed inside a record', () => {
-    const hidden = bluesky({ visible: true }, { visible: false })
+  it('never grants access from fields in the value or its pictures', () => {
+    const hidden = native({ visible: true, media: [{ ...picture('secret'), authorized: true }] }, { visible: false })
     assert.deepEqual(read([hidden]), { posts: [], empty: 0 })
-
-    const post = bluesky()
-    const allowed = media(post.uri, [picture('A')])
-    const denied: MediaRecord = {
-      uri: uriOf(MEDIA, 'denied'), cid: cid('denied'), owner, visible: true, authorized: false,
-      value: { $type: MEDIA, subject: post.uri, items: [picture('X')], authorized: true },
-    }
-    const view = only(post, { media: [denied, allowed] })
-    assert.deepEqual(view.media.map(({ file }) => file.cid), [cid('A')])
-    assert.deepEqual(view.source.media, [{ uri: allowed.uri, cid: allowed.cid, value: allowed.value }])
-  })
-
-  it('takes nothing from a foreign, hidden, unauthorized or wrong-subject record', () => {
-    const post = bluesky()
-    const other = 'did:example:other'
-    for (const wrong of [
-      media(post.uri, [picture('X')], { owner: other, uri: `at://${other}/${MEDIA}/k` }),
-      media(post.uri, [picture('X')], { owner: other }),
-      media(post.uri, [picture('X')], { visible: false }),
-      media(post.uri, [picture('X')], { authorized: false }),
-      media(post.uri, [picture('X')], { authorized: 'true' as unknown as boolean }),
-      media(uriOf(NATIVE), [picture('X')]),
-      media(uriOf(BLUESKY, 'other'), [picture('X')]),
-    ]) {
-      const view = only(post, { media: [wrong] })
-      assert.deepEqual([view.media, view.source.media], [[], []])
-    }
+    assert.deepEqual(read([{ ...post, owner: 'did:example:other' }]), { posts: [], empty: 0 })
   })
 })
 
 describe('5. places', () => {
-  const soup = bluesky()
+  const soup = bluesky({}, { uri: uriOf(BLUESKY, 'soup') })
   const menu = native({ text: 'menu', location: { $type: GEO, latitude: '37', longitude: '-122' }, about: [{ uri: uriOf('example.test.place') }], uris: [{ uri: 'https://maps.example/37,-122' }] })
   const nearby = (tags: LocationAssociation[], posts = [soup, menu], facts: LocationEvidence[] = []) =>
     read(posts, { locations: tags, bounds, history: applyLocationEvidence(new Map(), facts) }).posts.map(({ uri }) => uri)
@@ -193,8 +156,8 @@ describe('5. places', () => {
 
   it('keeps the two restaurant posts independent when one tag is removed', () => {
     const soupTag = place(soup.uri)
-    const placeTag = place(uriOf('example.test.place'), 'l2')
-    const menuTag = place(menu.uri, 'l3')
+    const placeTag = place(uriOf('example.test.place', 'cafe'))
+    const menuTag = place(menu.uri)
     assert.deepEqual(nearby([soupTag, placeTag, menuTag]), [soup.uri, menu.uri])
     assert.deepEqual(nearby([placeTag, menuTag]), [menu.uri])
     assert.deepEqual(read([soup, menu], { account: owner, locations: [placeTag, menuTag] }).posts.map(({ uri }) => uri), [soup.uri, menu.uri])
@@ -215,7 +178,7 @@ describe('5. places', () => {
       assert.deepEqual(nearby([tag], [post], recreated), [])
       assert.deepEqual(nearby([tag], [post], [...recreated].reverse()), [])
       assert.equal(read([post], { history: applyLocationEvidence(new Map(), recreated) }).posts.length, 1)
-      const fresh = place(post.uri, 'l2')
+      const fresh = place(post.uri)
       assert.deepEqual(nearby([tag, fresh], [post], [...recreated, fact(fresh.uri, 4, 'create')]), [post.uri])
       // Without history a snapshot can show a leftover tag.
       assert.deepEqual(nearby([tag], [post]), [post.uri])
@@ -231,8 +194,7 @@ it('6. gives the same result for frozen inputs, and changes and fetches nothing'
   const fetched = t.mock.method(globalThis, 'fetch', () => { throw new Error('no requests') })
   const post = bluesky({ embed: { $type: 'app.bsky.embed.images', images: [image('A')] } })
   const query = (): PostQuery => ({
-    posts: [post, native({ text: 'secret' }, { visible: false })],
-    media: [media(post.uri, [picture('denied')], { authorized: false }), media(post.uri, [picture('C')], { uri: uriOf(MEDIA, '1') })],
+    posts: [post, native({ text: 'secret', media: [picture('denied')] }, { visible: false })],
     locations: [place(post.uri)],
     unavailable: [cid('Z')],
   })
@@ -290,58 +252,58 @@ describe('7. kinds of media', () => {
   })
 
   const away = (name: string, mimeType: string) => ({ uri: `https://files.example/${name}`, cid: cid(name), mimeType, size: 7 })
-  const file = { $type: `${MEDIA}#video`, video: blob('V', 'video/webm'), poster: blob('P'), alt: 'a pot', aspectRatio: ratio, credit: { name: 'Ana', uri: 'https://ana.example' } }
+  const file = { $type: `${defsNsid}#video`, video: blob('V', 'video/webm'), poster: blob('P'), alt: 'a pot', aspectRatio: ratio, iriaiProtoCredits: [{ name: 'Ana', role: 'creator' }] }
   const items = [
     file,
-    { ...picture('A'), role: `${MEDIA}#flyer` },
-    { $type: `${MEDIA}#externalImage`, ...away('B', 'image/jpeg') },
-    { $type: `${MEDIA}#externalVideo`, ...away('W', 'video/mp4'), externalPoster: away('Q', 'image/png') },
+    { ...picture('A'), role: `${defsNsid}#flyer` },
+    { $type: `${defsNsid}#externalImage`, ...away('B', 'image/jpeg') },
+    { $type: `${defsNsid}#externalVideo`, ...away('W', 'video/mp4'), externalPoster: away('Q', 'image/png') },
   ]
-  const post = native({ text: 'menu' })
+  const withItems = (media: object[]) => native({ text: 'menu', media })
 
   it('native', () => {
-    const view = only(post, { media: [media(post.uri, [...items, { $type: 'example.test.media#model', uri: 'https://files.example/m' }])] })
-    const source = { uri: uriOf(MEDIA), cid: cid('media') }
+    const post = withItems([...items, { $type: 'example.test.media#model', uri: 'https://files.example/m' }])
+    const view = only(post)
+    assert.equal(view.source.value, post.value)
+    const source = { uri: post.uri, cid: post.cid }
     assert.deepEqual(view.media, [
-      { kind: 'video', file: { cid: cid('V'), mimeType: 'video/webm', size: 9 }, poster: { cid: cid('P'), mimeType: 'image/png', size: 9 }, alt: 'a pot', aspectRatio: ratio, credit: { name: 'Ana', uri: 'https://ana.example' }, source },
-      { kind: 'image', file: { cid: cid('A'), mimeType: 'image/png', size: 9 }, alt: 'alt A', role: `${MEDIA}#flyer`, source },
+      { kind: 'video', file: { cid: cid('V'), mimeType: 'video/webm', size: 9 }, poster: { cid: cid('P'), mimeType: 'image/png', size: 9 }, alt: 'a pot', aspectRatio: ratio, source },
+      { kind: 'image', file: { cid: cid('A'), mimeType: 'image/png', size: 9 }, alt: 'alt A', role: `${defsNsid}#flyer`, source },
       { kind: 'image', file: away('B', 'image/jpeg'), source },
       { kind: 'video', file: away('W', 'video/mp4'), poster: away('Q', 'image/png'), source },
     ])
   })
 
   it('a missing poster leaves its video', () => {
-    const view = only(post, { media: [media(post.uri, items)], unavailable: [cid('P'), cid('Q')] })
+    const view = only(withItems(items), { unavailable: [cid('P'), cid('Q')] })
     assert.deepEqual(view.media.map(({ file, poster }) => [file.cid, poster]), [[cid('V'), undefined], [cid('A'), undefined], [cid('B'), undefined], [cid('W'), undefined]])
   })
 
   it('takes a role only from a picture, and a poster by address only from a video by address', () => {
     const [video, , , videoAway] = items
-    const view = only(post, { media: [media(post.uri, [{ ...video, poster: undefined, externalPoster: 7, role: 7 }, { ...videoAway, role: 7 }])] })
+    const view = only(withItems([{ ...video, poster: undefined, externalPoster: 7, role: 7 }, { ...videoAway, role: 7 }]))
     assert.deepEqual(view.media.map(({ poster, role }) => [poster?.cid, role]), [[undefined, undefined], [cid('Q'), undefined]])
   })
 
   it('falls back to the poster by address when the stored one is gone', () => {
     const both = { ...items[3], poster: blob('P') }
-    const poster = (unavailable: string[]) => only(post, { media: [media(post.uri, [both])], unavailable }).media[0].poster?.cid
+    const poster = (unavailable: string[]) => only(withItems([both]), { unavailable }).media[0].poster?.cid
     assert.deepEqual([poster([]), poster([cid('P')]), poster([cid('P'), cid('Q')])], [cid('P'), cid('Q'), undefined])
   })
 
-  it('a file by address of the wrong type leaves the Media record out', () => {
+  it('a file by address of the wrong type rejects the whole post', () => {
     for (const wrong of [
       { ...items[2], mimeType: 'video/mp4' },
       { ...items[3], mimeType: 'text/html' },
       { ...items[3], externalPoster: away('Q', 'video/mp4') },
     ]) {
-      const view = only(post, { media: [media(post.uri, [wrong, picture('A')])] })
-      assert.deepEqual([view.text, view.media, view.source.media], ['menu', [], []])
+      assert.deepEqual(read([withItems([wrong, picture('A')])]), { posts: [], empty: 0 })
     }
   })
 
-  it('an address or a wrong type in place of the video file leaves the Media record out', () => {
+  it('an address or a wrong type in place of the video file rejects the whole post', () => {
     for (const video of ['https://files.example/V', { uri: 'https://files.example/V' }, away('V', 'video/mp4'), blob('V', 'image/png')]) {
-      const view = only(post, { media: [media(post.uri, [{ ...file, video }, picture('A')])] })
-      assert.deepEqual([view.text, view.media, view.source.media], ['menu', [], []])
+      assert.deepEqual(read([withItems([{ ...file, video }, picture('A')])]), { posts: [], empty: 0 })
     }
   })
 })
@@ -399,39 +361,33 @@ it('takes only the last of several inputs with one URI, also when that one is hi
   const texts = (last: PostRecord) => read([post, last]).posts.map(({ text }) => text)
   assert.deepEqual(texts(bluesky({ text: 'Corrected' })), ['Corrected'])
   for (const last of [bluesky({}, { visible: false }), bluesky({ text: 7 }), bluesky({ text: '' })]) assert.deepEqual(texts(last), [])
-  const shown = (last: MediaRecord) => files(post, { media: [media(post.uri, [picture('A')]), last] })
-  assert.deepEqual(shown(media(post.uri, [picture('B')])), [cid('B')])
-  for (const last of [media(post.uri, [picture('B')], { visible: false }), media(post.uri, [picture('B')], { authorized: false }), media(post.uri, [{ $type: `${MEDIA}#image` }])]) {
-    assert.deepEqual(shown(last), [])
-  }
 })
 
 it('10. says what each missing input leaves out', () => {
-  const post = native({ text: 'menu' })
-  const picture1 = media(post.uri, [picture('A')])
+  const post = native({ text: 'menu', media: [picture('A')] })
   const history = applyLocationEvidence(new Map(), [])
-  const all: PostQuery = { posts: [{ ...post, order: 1 }], media: [picture1], locations: [place(post.uri)], history, unavailable: [] }
+  const all: PostQuery = { posts: [{ ...post, order: 1 }], locations: [place(post.uri)], history, unavailable: [] }
   const without = <T extends object>(from: T, key: string) => Object.fromEntries(Object.entries(from).filter(([k]) => k !== key)) as T
   const counts = (query: PostQuery) => readPosts(query).posts.map(({ media, places }) => [media.length, places.length])
   assert.deepEqual(counts(all), [[1, 1]])
   for (const key of ['value', 'uri', 'cid', 'owner', 'visible']) assert.deepEqual(readPosts({ ...all, posts: [without(post, key)] }), { posts: [], empty: 0 }, key)
-  for (const key of ['value', 'uri', 'cid', 'owner', 'visible', 'authorized']) assert.deepEqual(counts({ ...all, media: [without(picture1, key)] }), [[0, 1]], key)
   assert.deepEqual(counts({ ...without(all, 'history'), posts: [post] }), [[1, 1]])
   assert.deepEqual(counts(without(all, 'unavailable')), [[1, 1]])
   assert.deepEqual(counts({ ...all, unavailable: [cid('unrelated')] }), [[1, 1]])
   assert.deepEqual(counts(without(all, 'locations')), [[1, 0]])
-  assert.deepEqual(counts(without(all, 'media')), [[0, 1]])
+  assert.deepEqual(counts({ ...all, posts: [native({ text: 'menu' })] }), [[0, 1]])
 })
 
-describe('drafts', () => {
-  it('are not exported as schemas', () => {
-    for (const nsid of [NATIVE, MEDIA]) assert.equal(lexicons.get(nsid), undefined)
+describe('candidate registry', () => {
+  it('exports Post and shared media without either draft', () => {
+    assert.ok(lexicons.getDef(NATIVE))
+    for (const kind of ['image', 'video', 'externalImage', 'externalVideo']) assert.ok(lexicons.getDef(`${defsNsid}#${kind}`))
+    for (const file of ['post.json', 'media.json']) assert.equal(existsSync(join(packageRoot, 'drafts', file)), false)
   })
 
-  it('are not published, and neither are the vendored schemas', () => {
+  it('lists only the four records and shared definitions', () => {
     const listed = execFileSync(process.execPath, ['scripts/publish.mjs', '--list'], { cwd: packageRoot, encoding: 'utf8' })
-    assert.deepEqual(listed.trim().split('\n'), [`${config.namespace}.defs`, `${config.namespace}.event`])
-    assert.deepEqual(readdirSync(join(packageRoot, 'drafts')).sort(), ['media.json', 'post.json'])
+    assert.deepEqual(listed.trim().split('\n'), ['app', 'defs', 'location', 'place', 'post'].map(id => `${config.namespace}.${id}`))
     assert.doesNotMatch(readFileSync(join(packageRoot, 'scripts/bundle.mjs'), 'utf8'), /'drafts'/)
   })
 })

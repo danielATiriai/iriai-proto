@@ -10,5 +10,6 @@
     "handle": "events.iriai.app",
     "did": "did:plc:kd5s7zyp7nje43ievnqhgzrr"
   },
-  "communityEventCollection": "community.lexicon.calendar.event"
+  "communityEventCollection": "community.lexicon.calendar.event",
+  "stable": []
 }

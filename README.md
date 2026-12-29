@@ -4,59 +4,90 @@
 
 Do not add or maintain specs or plans in this repository. Open or update a PR in [iriai-spec](https://github.com/danielATiriai/iriai-spec) for product decisions, design, or implementation plans, and link the spec PR from the implementation PR. [Imported decisions and plans](https://github.com/danielATiriai/iriai-spec/blob/main/iriai-proto/legacy-specs/SPEC.md)
 
-Record contracts for IriaiProto, the first namespace of PlaceProto: the event sidecar, the shared Location definition, fixtures and the named-place list. Releases are pinned git tags; services and apps consume a tag, never a floating latest.
+## Experimental contracts
 
-The record namespace is `app.iriai.proto` and is read from [`iriai-proto.config.json`](iriai-proto.config.json).
+Consumers pin a release tag. This candidate removes `app.iriai.proto.event`,
+`defs#eventView` and `defs#eventVersion`. Existing consumers stay on v0.1.0
+until they adopt the new contracts separately. There is no automatic conversion.
 
-## What is in a release
+All five names below are experimental. They can change under the same name
+until Daniel declares them stable. The comparison against the last release
+reports breaks and blocks them for NSIDs in `stable` in
+[the configuration](iriai-proto.config.json). That list starts empty.
 
-| Path | What it is |
-|---|---|
-| `lexicons/app/iriai/proto/` | Our lexicons, generated from `authoring/`: `event` (the sidecar record) and `defs` (`eventView`, `eventVersion`) |
-| `lexicons/community/` | Vendored community schemas, unchanged, pinned by publisher URI and CID in `lexicons.json` (MIT, see `lexicons/community/LICENSE`) |
-| `lexicons/app/bsky/`, `lexicons/chat/`, `lexicons/com/`, `lexicons/tools/` | The Bluesky post schema and every schema it refers to, vendored and pinned the same way |
-| `fixtures/` | Valid and invalid sidecars for every Location variant, including an unknown variant that must round-trip unresolved |
-| `places/japantown.json` | The versioned named-place list for YC, stewarded by events.iriai.app |
-| `src/` | Shared code: `validateEventSidecar`, `checkLocation`, `resolveLocation`, `compatibilityLocations`, `namedPlaces` |
+| Name | Example or use |
+| --- | --- |
+| `app.iriai.proto.app` | `{"name":"Walks","entries":[]}`. Description, blob icon, creation time and store entries are optional. An `app.iriai.proto.app#iosEntry` or `#androidEntry` requires a `uri`. |
+| `app.iriai.proto.place` | `{"name":"Sample Cafe","hours":{"timezone":"America/Los_Angeles","periods":[{"day":5,"opens":"20:00","closes":"01:00"}]}}`. One site per record. Sunday is zero. An earlier closing time means the next day. Closing time may be absent. |
+| `app.iriai.proto.post` | `{"createdAt":"2026-12-01T00:00:00Z","text":"Walk today"}`. Text may have up to 3,000 graphemes. A publication may contain only media and its timestamp. |
+| `app.iriai.proto.location` | `{"subject":"at://did:example:walks/community.lexicon.calendar.event/3lzkvx7ysb22c"}`. Add a `location` value when known. |
+| `app.iriai.proto.defs` | Shared link, image, video, external file, aspect ratio and role definitions. |
 
-## The sidecar
+Examples above omit the record's `$type`, which is its full collection name.
+Author schemas in [authoring](authoring). The generator reads the namespace
+from configuration and expands [the shared union](authoring/location.json).
+The community and Bluesky schemas remain pinned in [lexicons.json](lexicons.json).
 
-A PlaceProto event is a `community.lexicon.calendar.event` record plus an `app.iriai.proto.event` sidecar in the same repository:
+### Media and extra fields
 
-```json
-{
-  "$type": "app.iriai.proto.event",
-  "eventUri": "at://did:plc:…/community.lexicon.calendar.event/3lzkvx7ysb22c",
-  "location": {
-    "$type": "community.lexicon.location.geo",
-    "latitude": "37.785054",
-    "longitude": "-122.429827",
-    "name": "Japantown Peace Plaza"
-  }
-}
-```
+Place and native Post hold an ordered `media` list. Our writers use account
+blobs for `#image` and `#video`, including a video's optional poster.
+`#externalImage` and `#externalVideo` describe existing third-party files
+by URI, CID, MIME type and size. The community calendar event carries its
+own flyer in `media` with `role: "flyer"` and a picture blob in `content`.
+Bluesky posts keep their original embeds.
 
-`eventUri` must name the community event collection in the same repository, by DID. `location` is one value from the open union of geo, address, fsq and hthree; unknown variants are kept and left unresolved. The community event's `locations` array is a compatibility copy of the sidecar location.
+Application fields outside the schema pass through in the original value.
+When reading credits, match a file by CID and take the first matching
+item with credits. List positions can change when files disappear.
+
+The [AT Protocol Lexicon style guide](https://atproto.com/guides/lexicon-style-guide)
+informs the small required sets, shared definitions and open unions. We keep
+Bluesky's string list for `langs`, use final names while experimental and keep
+translations as application fields until there is a shared format for them.
+
+### Reading Location associations
+
+Write an item and its available Location together in one `applyWrites` batch.
+Choose an unused item key across collections in the repository. Reuse that
+key in the Location collection. For example, the event above has its Location at
+`at://did:example:walks/app.iriai.proto.location/3lzkvx7ysb22c`.
+Never overwrite a Location naming another item. A later position can be added
+at this same address. Change the Location with the venue when an item moves.
+
+`matchFacet(core, tag, history)` checks the full DID subject URI, repository,
+collection and key against caller-verified records. Supply a valid, visible
+core with its collection mapping, and a visible, authorized tag. Missing
+evidence grants nothing. A matching tag may be empty. `matchLocation` returns
+a point only when the value resolves locally. A written Place address never
+overrides or supplies the point.
+
+Edits keep the association. Pass verified repository order to
+`applyLocationEvidence` and retain deletion evidence across rebuilds.
+After a known deletion, a replacement needs a proven creation and a Location
+written with or after it. A snapshot alone cannot detect missed deletions.
+`queryPostLocations` filters visible originals by account and inclusive bounds
+before paging. Without bounds unlocated posts remain visible. With bounds
+only matching points qualify. A nearest-first service can use `matchFacet`
+to distinguish an empty Location from a missing one.
 
 ## Commands
 
 ```bash
 npm ci
 npm run generate         # regenerate lexicons/app/... from authoring/
-npm run validate         # generated == committed, one Location union, compatible with the last release, lexicon docs, build, tests
+npm run validate         # generated == committed, one Location union, report differences against the last release, lexicon docs, build, tests
 npm run build            # lex build (generated TypeScript) + tsc
-npm run verify-consumer  # clean consumer: npm ci + lex build from the pinned lexicons, no lex install
+npm run verify-consumer  # build pinned schemas and test a packed install
 ```
 
 Tool versions are exact pins in `package.json` and `package-lock.json`. `lex install` runs only in the **Sync lexicons** workflow, which resolves the vendored schemas from the network and commits their pins.
 
 ## Try it
 
-[`examples/try-it`](examples/try-it) is a twenty-line program that builds the contracts from the pinned v0.1.0 release (bundle SHA-256 checked) and queries the live index at `https://query.iriai.app` for events near Japantown Peace Plaza, validating each result. `npm run verify-try-it` runs it from a clean copy, as the daily **Try-it example** workflow does.
-
-## Follow changes
-
-There is no Iriai-hosted stream in YC. To follow PlaceProto events as they are written, read Bluesky's public Jetstream filtered to `community.lexicon.calendar.event` and `app.iriai.proto.event`. The [stream recipe](https://github.com/danielATiriai/iriai-proto-index/blob/main/docs/stream-recipe.md) in iriai-proto-index explains resuming from a cursor and pairing each sidecar with its event, and the planned [Iriai change feed](https://github.com/danielATiriai/iriai-proto-index/blob/main/docs/change-feed.md) is labelled coming soon.
+Run `npm run verify-try-it` to build [the example](examples/try-it) with the
+local schemas and print a synthetic event and its Location. No live records
+are needed.
 
 ## Releasing
 
@@ -75,17 +106,14 @@ The publisher app password is only in the `release` environment secret `PUBLISHE
 
 ## Seed events
 
-`seeds/japantown-2026-10.json` lists the real, sourced Japantown events the steward account (events.iriai.app, D-26) publishes. Each seed becomes one `community.lexicon.calendar.event` and its `app.iriai.proto.event` sidecar, written together in one `applyWrites` batch with the record keys chosen first, so neither record exists without the other. The event's `locations` carry the place's address and a copy of the sidecar location for apps that only read the community event.
-
-One-time setup: an environment named `steward` with Daniel as required reviewer, deployments limited to `main`, and the secret `STEWARD_APP_PASSWORD` (the `iriai-seeding` app password for events.iriai.app).
-
-To publish, run the **Publish seed events** workflow from `main` with the seed ids and `dry_run` unticked, then approve the `steward` environment. A seed already in the steward's repository (same source URL and start time) is reported, not written again, and the run prints its record keys.
-
-To correct a published seed, record its keys under `published` (`eventRkey`, `sidecarRkey`) in the seed list, edit the seed, and run the workflow again. The pair is rebuilt with the same keys and original `createdAt`, and whichever record changed is updated in place in one batch guarded by `swapCommit`; a recorded seed is never created twice, and one whose records are missing stops the run rather than being recreated. An unrecorded event from the same source at a different time also stops the run, since that is what an edited but unrecorded seed looks like, unless it is another seed in the list (a multi-day event is one seed per day sharing one source). `node scripts/publish-seeds.mjs --dry-run --seeds <id>` prints the records locally after `npm run build`.
+`buildSeedRecords` prepares a community event and a same-key Location.
+The event may show a written address. Its map point comes from Location.
+The seed script refuses to convert published pairs with distinct keys.
+The historical [seed list](seeds/japantown-2026-10.json) remains unchanged.
 
 ## Reading posts
 
-`readPosts` reads Bluesky posts (`app.bsky.feed.post`) and draft Iriai posts (`app.iriai.proto.post`) into one view: text, annotations, media and places. It never fetches or writes. The caller says who may see each record, and a record without that is left out.
+`readPosts` reads Bluesky posts (`app.bsky.feed.post`) and Iriai posts (`app.iriai.proto.post`) into one view: text, annotations, media and places. It never fetches or writes. The caller says who may see each record, and a record without that is left out.
 
 ```ts
 import { readPosts } from '@iriai/proto'
@@ -95,22 +123,18 @@ const uri = `at://${owner}/app.iriai.proto.post/3m9k2p7ysb22c`
 const { posts, empty } = readPosts({
   posts: [{ uri, cid: postCid, owner, visible: true,
     value: { $type: 'app.iriai.proto.post', text: 'Soup is back', createdAt: '2026-12-22T20:00:00Z' } }],
-  media: [{ uri: `at://${owner}/app.iriai.proto.media/3m9k2q4wxt22d`, cid: mediaCid, owner,
-    visible: true, authorized: true, value: mediaRecord }], // its `subject` is the post's uri
-  locations: [], // in the form queryPostLocations takes, below
+  locations: [], // in the form queryPostLocations takes
   unavailable: [], // CIDs of files known to be gone
 })
 posts[0].text // 'Soup is back'
 empty // how many posts were left out because they have neither text nor media
 ```
 
-- `value` is the record as JSON. It is returned unchanged in `source`, where captions, link cards, quoted posts, labels and everything else the view does not show stay.
+- `value` is the record as JSON. It is returned unchanged in `source.value`, where captions, link cards, quoted posts, labels and everything else the view does not show stay.
 - Posts come newest first. `account`, `bounds` and `history` work as in `queryPostLocations`.
 - A record that fails its schema is left out whole, and so is one with a file of the wrong type or a date that is no instant, such as a leap second. When two inputs have the same `uri`, only the last one counts. An annotation with a wrong range is left out alone. An annotation of kind `unknown` is passed on and must not be rendered.
 - A file that is not in `unavailable` is shown, but nothing checked that it can be fetched. A size limit in a schema is not checked.
 - Reading a public post gives no right to publish it again.
-
-The Iriai post and Media formats are drafts in `drafts/`. They may change, they are not in the exported `lexicons`, and no release publishes them. Do not write records with them yet.
 
 ## Publisher cleanup
 
@@ -140,54 +164,3 @@ requires a fresh empty check for success. A missing core permits orphan cleanup.
 Retry with the original write identity. A changed target stops the operation.
 Denied records may remain public. See the in-memory adapter in
 [test/sidecar-cleanup.test.ts](test/sidecar-cleanup.test.ts).
-
-## Reading Location associations
-
-Pass verified current originals and associations in public scope after applying
-visibility, retirement and mapping policy. The caller supplies owner, authorization,
-validity and mapping facts independently of record data. Use one current value per
-URI. Leave ambiguous mappings out. Calle 24 only reads these projections.
-
-```ts
-import { GEO, applyLocationEvidence, queryPostLocations } from '@iriai/proto'
-
-const owner = 'did:example:cafe'
-const collection = 'app.bsky.feed.post'
-const uri = `at://${owner}/${collection}/k`
-const post = { uri, owner, valid: true, visible: true, publishedAt: 1000,
-  mapping: { collection, kind: 'post' as const } }
-const tag = { uri: `at://${owner}/example.test.location/l1`, owner,
-  visible: true, authorized: true, subject: uri,
-  location: { $type: GEO, latitude: '37.752', longitude: '-122.418' } }
-const bounds = { south: 37, north: 38, west: -123, east: -122 }
-queryPostLocations([post], [tag], { bounds }) // one current match without history
-
-const history = applyLocationEvidence(new Map(), [
-  { uri: tag.uri, kind: 'create', order: 1 },
-  { uri, kind: 'delete', order: 2 },
-  { uri, kind: 'create', order: 3 },
-  { uri, kind: 'text', order: 4 },
-])
-queryPostLocations([post], [tag], { bounds, history }) // old point excluded
-queryPostLocations([post], [tag], { account: owner, history }) // Post still visible
-```
-
-Use a common numeric publication time unit for sorting. Only explicit validated
-geo points qualify for bounds. Results contain original URIs and matching points
-before grouping or paging. No Location is inferred or written.
-
-Keep the returned history map across rebuilds and pass it back to
-`applyLocationEvidence` for duplicate or late facts. Use stable safe-integer positions
-in verified repository order, equal for writes in one commit. Supply verified
-Post creations, deletions, classified edits and Location writes or removals.
-A failed read, partial listing, arrival time or changed CID cannot establish a
-deletion or classify an edit. Without evidence a snapshot can expose leftover
-tags. After known deletion supply the replacement create position. After a
-non-text or mixed edit supply the edit position. Tags need a verified write at
-or after the applicable boundaries. Text edits require no retagging or venue approval.
-
-For other mapped cores use `matchLocation` with the latest subject write order,
-CID, commit and verified coverage through the query revision. Supply the tag write
-order and a binding to that CID and subject commit. For joint writes use
-`{ cid, sameCommit: true }` and the verified tag commit. Snapshot presence alone
-cannot prove a joint write. The existing Event sidecar API remains available.

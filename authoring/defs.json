@@ -1,59 +1,263 @@
 {
   "lexicon": 1,
   "id": "{ns}.defs",
-  "description": "Shared PlaceProto definitions: the complete event view and its version metadata.",
+  "description": "Shared links, images and videos.",
   "defs": {
-    "eventView": {
+    "image": {
       "type": "object",
-      "description": "A complete PlaceProto event: the sidecar's URI, the community event it references, that event's current record value and the sidecar's location.",
+      "description": "A picture stored as a blob in the repository's PDS.",
+      "required": [
+        "image"
+      ],
+      "properties": {
+        "image": {
+          "type": "blob",
+          "accept": [
+            "image/*"
+          ],
+          "description": "The picture."
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Text alternative for accessibility."
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 128,
+          "knownValues": [
+            "{ns}.defs#flyer",
+            "{ns}.defs#photo",
+            "{ns}.defs#logo"
+          ],
+          "description": "What the picture is for."
+        },
+        "aspectRatio": {
+          "type": "ref",
+          "ref": "#aspectRatio",
+          "description": "Proportions for display."
+        }
+      }
+    },
+    "video": {
+      "type": "object",
+      "description": "A video stored as a blob in the repository's PDS, with an optional poster picture.",
+      "required": [
+        "video"
+      ],
+      "properties": {
+        "video": {
+          "type": "blob",
+          "accept": [
+            "video/*"
+          ],
+          "description": "The video."
+        },
+        "poster": {
+          "type": "blob",
+          "accept": [
+            "image/*"
+          ],
+          "description": "A still picture shown before the video plays."
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Text alternative for accessibility."
+        },
+        "aspectRatio": {
+          "type": "ref",
+          "ref": "#aspectRatio",
+          "description": "Proportions for display."
+        }
+      }
+    },
+    "externalImage": {
+      "type": "object",
+      "description": "A picture kept outside the repository, named by its address.",
       "required": [
         "uri",
-        "eventUri",
-        "event",
-        "location"
+        "cid",
+        "mimeType",
+        "size"
       ],
       "properties": {
         "uri": {
           "type": "string",
-          "format": "at-uri",
-          "description": "AT-URI of the PlaceProto event sidecar."
+          "format": "uri",
+          "description": "Where the file is."
         },
-        "eventUri": {
+        "cid": {
           "type": "string",
-          "format": "at-uri",
-          "description": "AT-URI of the community event the sidecar references."
+          "format": "cid",
+          "description": "CID of the file's bytes (CIDv1, raw, sha-256), the form of a blob's ref, so a reader can check the bytes it fetched."
         },
-        "event": {
-          "type": "unknown",
-          "description": "The complete current community.lexicon.calendar.event record value, including its $type."
+        "mimeType": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The file's media type."
         },
-        "location": {
-          "$location": "The sidecar's location."
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The file's size in bytes."
         },
-        "version": {
+        "alt": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Text alternative for accessibility."
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 128,
+          "knownValues": [
+            "{ns}.defs#flyer",
+            "{ns}.defs#photo",
+            "{ns}.defs#logo"
+          ],
+          "description": "What the picture is for."
+        },
+        "aspectRatio": {
           "type": "ref",
-          "ref": "#eventVersion",
-          "description": "Record versions, present when the view is read for editing."
+          "ref": "#aspectRatio",
+          "description": "Proportions for display."
         }
       }
     },
-    "eventVersion": {
+    "externalVideo": {
       "type": "object",
-      "description": "Versions of the two records that make up a PlaceProto event.",
+      "description": "A video kept outside the repository, named by its address, with an optional poster picture, stored as a blob or named by its address.",
       "required": [
-        "eventCid",
-        "sidecarCid"
+        "uri",
+        "cid",
+        "mimeType",
+        "size"
       ],
       "properties": {
-        "eventCid": {
+        "uri": {
           "type": "string",
-          "format": "cid",
-          "description": "CID of the community event record."
+          "format": "uri",
+          "description": "Where the file is."
         },
-        "sidecarCid": {
+        "cid": {
           "type": "string",
           "format": "cid",
-          "description": "CID of the PlaceProto event sidecar record."
+          "description": "CID of the file's bytes (CIDv1, raw, sha-256), the form of a blob's ref, so a reader can check the bytes it fetched."
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The file's media type."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The file's size in bytes."
+        },
+        "poster": {
+          "type": "blob",
+          "accept": [
+            "image/*"
+          ],
+          "description": "A still picture shown before the video plays."
+        },
+        "externalPoster": {
+          "type": "ref",
+          "ref": "#externalFile",
+          "description": "A still picture shown before the video plays, named by its address."
+        },
+        "alt": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Text alternative for accessibility."
+        },
+        "aspectRatio": {
+          "type": "ref",
+          "ref": "#aspectRatio",
+          "description": "Proportions for display."
+        }
+      }
+    },
+    "externalFile": {
+      "type": "object",
+      "description": "A file kept outside the repository, named by its address.",
+      "required": [
+        "uri",
+        "cid",
+        "mimeType",
+        "size"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "Where the file is."
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid",
+          "description": "CID of the file's bytes (CIDv1, raw, sha-256), the form of a blob's ref, so a reader can check the bytes it fetched."
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The file's media type."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The file's size in bytes."
+        }
+      }
+    },
+    "aspectRatio": {
+      "type": "object",
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Relative width."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Relative height."
+        }
+      },
+      "description": "Relative width and height in the same units."
+    },
+    "flyer": {
+      "type": "token",
+      "description": "An event's flyer."
+    },
+    "photo": {
+      "type": "token",
+      "description": "A photo."
+    },
+    "logo": {
+      "type": "token",
+      "description": "A logo."
+    },
+    "link": {
+      "type": "object",
+      "description": "A link with an optional display name.",
+      "required": [
+        "uri"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "Destination of the link."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 640,
+          "description": "Display label for the link."
         }
       }
     }

@@ -8,6 +8,7 @@ export const packageRoot = fileURLToPath(new URL('../../', import.meta.url))
 
 export interface ProtoConfig {
   namespace: string
+  stable: string[]
   publisher: { handle: string; did: string; authorityRecord: string }
   steward: { handle: string; did: string }
   communityEventCollection: string
@@ -18,8 +19,7 @@ export const config: ProtoConfig = JSON.parse(
   readFileSync(join(packageRoot, 'iriai-proto.config.json'), 'utf8'),
 )
 
-/** NSID of the PlaceProto event sidecar record, e.g. app.iriai.proto.event. */
-export const eventSidecarNsid = `${config.namespace}.event`
+export const locationNsid = `${config.namespace}.location`
 /** NSID of the shared definitions, e.g. app.iriai.proto.defs. */
 export const defsNsid = `${config.namespace}.defs`
 
