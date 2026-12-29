@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added the Japantown seed list, `buildSeedRecords` and the **Publish seed events** workflow. Each event and its companion record are written together. Seeds support attendance mode and separate dates for multi-day events.
+- Added in-place corrections that preserve recorded keys and the original `createdAt` and guard updates with `swapCommit`. The new script refuses pairs with distinct keys.
+- The steward published all nine Japantown seeds on 2026-10-13 and recorded their keys in the seed list.
 - Added experimental App, Place, Post and Location records and shared link and media definitions. The comparison reports breaking changes and blocks them only for stable names.
 - Removed `app.iriai.proto.event`, `app.iriai.proto.defs#eventView` and `app.iriai.proto.defs#eventVersion`. A community event can now have a same-key Location. Existing published seed pairs remain on v0.1.0.
 - `readPosts` reads Bluesky embeds and native inline media. Removed the draft Media input, joined source records and normalized credit field. The original record remains in `source.value`.

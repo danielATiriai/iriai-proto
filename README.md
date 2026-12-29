@@ -83,6 +83,20 @@ npm run verify-consumer  # build pinned schemas and test a packed install
 
 Tool versions are exact pins in `package.json` and `package-lock.json`. `lex install` runs only in the **Sync lexicons** workflow, which resolves the vendored schemas from the network and commits their pins.
 
+### Phase 1 reader checks
+
+Run `npm run validate` to exercise these fixtures. The App fixtures in
+[formats.test.ts](test/formats.test.ts) cover the name, description, icon and
+store links. No Phase 1 screen reads App.
+
+| Display | Fields and fixtures |
+| --- | --- |
+| Business directory and detail | [Place](test/formats.test.ts) keeps the written address, weekly hours, ordered photos, photo credits, `iriaiProtoTypes` and `iriaiProtoTags`. |
+| Feed and long announcements | [Post reader](test/post.test.ts) reads Bluesky text and embeds and native Post text and inline media. [Media fixtures](test/formats.test.ts) check order and preserve credits in the source. |
+| Calendar and flyers | [Community event](test/formats.test.ts) carries the flyer and its credits in `media`. |
+| English and Spanish views | [Event and native Post](test/formats.test.ts) preserve `iriaiProtoTranslations`. Bluesky posts keep their original text. |
+| Map and area searches | [Location fixtures](test/location-association.test.ts) check matching subjects, visibility and bounds. [Edit fixtures](test/formats.test.ts) keep the point across changes to the item. |
+
 ## Try it
 
 Run `npm run verify-try-it` to build [the example](examples/try-it) with the
@@ -105,6 +119,11 @@ Then for each release:
 The publisher app password is only in the `release` environment secret `PUBLISHER_APP_PASSWORD`.
 
 ## Seed events
+
+The **Publish seed events** workflow requires a GitHub environment named
+`steward`. Restrict it to `main`, require Daniel's approval and store the
+`iriai-seeding` app password for events.iriai.app there as
+`STEWARD_APP_PASSWORD`. The publish job stops without a recorded approval.
 
 `buildSeedRecords` prepares a community event and a same-key Location.
 The event may show a written address. Its map point comes from Location.
