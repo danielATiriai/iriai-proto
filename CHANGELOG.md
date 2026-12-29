@@ -2,13 +2,16 @@
 
 ## Unreleased
 
-- `readPosts`: one read-only view of Bluesky posts and draft Iriai posts, with their annotations, media and places. The drafts of `app.iriai.proto.post` and `app.iriai.proto.media` are in `drafts/`, are not exported and are not published.
+- Added the Japantown seed list, `buildSeedRecords` and the **Publish seed events** workflow. Each event and its companion record are written together. Seeds support attendance mode and separate dates for multi-day events.
+- Added in-place corrections that preserve recorded keys and the original `createdAt` and guard updates with `swapCommit`. The new script refuses pairs with distinct keys.
+- The steward published all nine Japantown seeds on 2026-10-13 and recorded their keys in the seed list.
+- Added experimental App, Place, Post and Location records and shared link and media definitions. The comparison reports breaking changes and blocks them only for stable names.
+- Removed `app.iriai.proto.event`, `app.iriai.proto.defs#eventView` and `app.iriai.proto.defs#eventVersion`. A community event can now have a same-key Location. Existing published seed pairs remain on v0.1.0.
+- `readPosts` reads Bluesky embeds and native inline media. Removed the draft Media input, joined source records and normalized credit field. The original record remains in `source.value`.
+- Location joins require a visible subject, verified authority, the same repository and key, and an exact subject URI. Edits keep the point. Known deletions still invalidate earlier associations.
+- Both examples use invented community events and local contracts.
 - Vendored `app.bsky.feed.post` and what it refers to, pinned by URI and CID. The same sync took the newer published `community.lexicon.calendar.event`, which adds optional `media` and `rsvpExpected` and allows `community.lexicon.location.place` as a location.
 - `node scripts/publish.mjs --list` prints the schemas a release would publish.
-- `examples/try-it`: the twenty-line pinned example (slice 3.2, BUILD-008). It downloads the v0.1.0 bundle, checks its SHA-256, builds the lexicons with an exact `@atproto/lex` and queries `https://query.iriai.app` near Peace Plaza, validating every result. The **Try-it example** workflow runs it from a clean copy daily and on every change. No lexicon changes.
-- Seed events: `seeds/japantown-2026-10.json`, `buildSeedRecords()` and the **Publish seed events** workflow, which writes each seed's community event and sidecar from events.iriai.app in one `applyWrites` batch (BUILD-002, BUILD-006). No lexicon changes.
-- Seed corrections update in place: a seed with recorded record keys (`published`) is rebuilt with the same keys and `createdAt` and updated in one `swapCommit` batch, never created again. Seeds may set an attendance `mode`. The other seven approved Japantown seeds (Oct 15 to 30) are in the list, with the two-day kimono sale as one event per day (BUILD-006).
-- All nine Japantown seeds are published from events.iriai.app (run 2026-10-13) and their record keys are recorded in the seed list, so any later edit to one of them is a correction in place.
 
 ## 0.1.0
 

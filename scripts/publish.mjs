@@ -2,7 +2,7 @@
 // (rkey = NSID) from the publisher account. Needs PUBLISHER_APP_PASSWORD, the
 // iriai-proto-release app password, which only the release job receives.
 // Vendored lexicons, the community's and Bluesky's, are never republished under
-// our account, and neither are the drafts in drafts/. With --list it only prints
+// our account. With --list it only prints
 // what it would publish, without signing in.
 import { fileURLToPath } from 'node:url'
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises'

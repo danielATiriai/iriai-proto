@@ -2,13 +2,12 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { config, resolveLocation, validateEventSidecar } from '../src/index.js'
+import { config, resolveLocation, checkLocation, lexicons, locationNsid } from '../src/index.js'
 import { packageRoot } from '../src/contracts.js'
 
 interface Fixture {
   description: string
-  repo: string
-  record: unknown
+  record: { location?: unknown }
   expect: 'valid' | 'invalid'
   /** For invalid fixtures: a substring of the issue the fixture must be rejected for. */
   expectIssue?: string
@@ -33,17 +32,24 @@ function load(kind: 'valid' | 'invalid'): [string, Fixture][] {
     .map((f) => [f, expand(JSON.parse(readFileSync(join(dir, f), 'utf8'))) as Fixture])
 }
 
-describe('valid sidecar fixtures', () => {
+function issues(record: Fixture['record']): string[] {
+  try {
+    lexicons.assertValidRecord(locationNsid, record)
+  } catch (error) {
+    return [(error as Error).message]
+  }
+  return record.location === undefined ? [] : checkLocation(record.location)
+}
+
+describe('valid Location fixtures', () => {
   for (const [name, fixture] of load('valid')) {
     it(`${name}: ${fixture.description}`, () => {
       assert.equal(fixture.expect, 'valid')
-      const result = validateEventSidecar(fixture.record, { repo: fixture.repo })
-      assert.ok(result.ok, `expected valid, got ${JSON.stringify(result)}`)
-      if (fixture.roundTrip) {
-        assert.deepEqual(JSON.parse(JSON.stringify(result.value)), fixture.record)
-      }
+      const copy = structuredClone(fixture.record)
+      assert.deepEqual(issues(copy), [])
+      if (fixture.roundTrip) assert.deepEqual(copy, fixture.record)
       if (fixture.resolution) {
-        const resolved = resolveLocation(result.value.location) as Record<string, unknown>
+        const resolved = resolveLocation(copy.location) as Record<string, unknown>
         for (const [key, expected] of Object.entries(fixture.resolution)) {
           if (typeof expected === 'number' && typeof resolved[key] === 'number') {
             assert.ok(Math.abs((resolved[key] as number) - expected) < 1e-9, `${key}: ${resolved[key]} != ${expected}`)
@@ -56,19 +62,16 @@ describe('valid sidecar fixtures', () => {
   }
 })
 
-describe('invalid sidecar fixtures', () => {
+describe('invalid Location fixtures', () => {
   for (const [name, fixture] of load('invalid')) {
     it(`${name}: ${fixture.description}`, () => {
       assert.equal(fixture.expect, 'invalid')
-      const result = validateEventSidecar(fixture.record, { repo: fixture.repo })
-      assert.equal(result.ok, false, `expected InvalidRequest for ${name}`)
-      if (result.ok) return
-      assert.equal(result.error, 'InvalidRequest')
+      const errors = issues(fixture.record)
       // Rejected for its own reason, not for an unrelated error.
       assert.ok(fixture.expectIssue, `${name} must name its expectIssue`)
       assert.ok(
-        result.issues.some((issue) => issue.includes(fixture.expectIssue!)),
-        `${name}: expected an issue containing "${fixture.expectIssue}", got ${JSON.stringify(result.issues)}`,
+        errors.some((issue) => issue.includes(fixture.expectIssue!)),
+        `${name}: expected an issue containing "${fixture.expectIssue}", got ${JSON.stringify(errors)}`,
       )
     })
   }

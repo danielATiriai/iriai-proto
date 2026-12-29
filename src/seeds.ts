@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TID } from '@atproto/common-web'
-import { config, eventSidecarNsid, lexicons, packageRoot } from './contracts.js'
-import { compatibilityLocations } from './location.js'
+import { config, locationNsid, lexicons, packageRoot } from './contracts.js'
+import { checkLocation } from './location.js'
 import { findPlace } from './places.js'
-import { validateEventSidecar, type EventSidecar } from './sidecar.js'
+import { isValidDid, isValidTid } from '@atproto/syntax'
 
 export interface Seed {
   id: string
@@ -47,16 +47,10 @@ export interface SeedRecords {
   sidecarRkey: string
   eventUri: string
   event: Record<string, unknown> & { $type: string }
-  sidecar: EventSidecar
+  sidecar: { $type: string; subject: string; location: object }
 }
 
-/**
- * Builds the pair a writer commits for one seed (PlaceProto section 2): the
- * community calendar event and its PlaceProto sidecar, with record keys chosen
- * up front so the sidecar's eventUri is known before the single applyWrites
- * batch. The event's locations carry the place's address plus a compatibility
- * copy of the sidecar location. Throws if either record fails validation.
- */
+/** Prepare a community event and its same-key Location for one applyWrites batch. */
 export function buildSeedRecords(
   seed: Seed,
   opts: { repo: string; createdAt: string; eventRkey?: string; sidecarRkey?: string },
@@ -72,7 +66,13 @@ export function buildSeedRecords(
 
   const collection = config.communityEventCollection
   const eventRkey = opts.eventRkey ?? seed.published?.eventRkey ?? TID.nextStr()
-  const sidecarRkey = opts.sidecarRkey ?? seed.published?.sidecarRkey ?? TID.nextStr(eventRkey)
+  if (!isValidDid(opts.repo)) throw new Error('subject must use the repository DID')
+  if (!isValidTid(eventRkey)) throw new Error('event key must be a TID')
+  if (seed.published && (seed.published.eventRkey !== eventRkey || seed.published.sidecarRkey !== eventRkey)) {
+    throw new Error('Cannot convert a published pair with different keys')
+  }
+  if (opts.sidecarRkey !== undefined && opts.sidecarRkey !== eventRkey) throw new Error('Location must use the event key')
+  const sidecarRkey = eventRkey
   const eventUri = `at://${opts.repo}/${collection}/${eventRkey}`
 
   const event = {
@@ -84,18 +84,17 @@ export function buildSeedRecords(
     ...(endsAt ? { endsAt } : {}),
     mode: `${collection}#${seed.mode ?? 'inperson'}`,
     status: `${collection}#scheduled`,
-    locations: [structuredClone(place.address), ...compatibilityLocations(place.location)],
+    locations: [structuredClone(place.address)],
     uris: [{ uri: seed.source, ...(seed.sourceName ? { name: seed.sourceName } : {}) }],
   }
   lexicons.assertValidRecord(collection, event)
 
-  const result = validateEventSidecar(
-    { $type: eventSidecarNsid, eventUri, location: structuredClone(place.location) },
-    { repo: opts.repo },
-  )
-  if (!result.ok) throw new Error(`${seed.id}: invalid sidecar: ${result.issues.join('; ')}`)
+  const sidecar = { $type: locationNsid, subject: eventUri, location: structuredClone(place.location) }
+  lexicons.assertValidRecord(locationNsid, sidecar)
+  const issues = checkLocation(sidecar.location)
+  if (issues.length) throw new Error(issues.join('; '))
 
-  return { eventRkey, sidecarRkey, eventUri, event, sidecar: result.value }
+  return { eventRkey, sidecarRkey, eventUri, event, sidecar }
 }
 
 /** PlaceProto section 9 (decision 6c): seed listings say they were listed by Iriai. */
