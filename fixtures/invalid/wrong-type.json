@@ -1,10 +1,10 @@
 {
-  "description": "The record $type must be the sidecar NSID.",
+  "description": "The record $type must be the Location NSID.",
   "synthetic": true,
   "repo": "did:web:fixtures.iriai.app",
   "record": {
     "$type": "community.lexicon.calendar.event",
-    "eventUri": "at://did:web:fixtures.iriai.app/community.lexicon.calendar.event/3lzkvx7ysb22c",
+    "subject": "at://did:web:fixtures.iriai.app/community.lexicon.calendar.event/3lzkvx7ysb22c",
     "location": {
       "$type": "community.lexicon.location.geo",
       "latitude": "37.785054",

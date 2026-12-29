@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { BlobRef, Lexicons, jsonToLex, type LexiconDoc } from '@atproto/lexicon'
-import { config, lexicons, packageRoot } from './contracts.js'
+import { BlobRef, jsonToLex } from '@atproto/lexicon'
+import { config, defsNsid, lexicons } from './contracts.js'
 import {
   parseRecordAddress, queryPostLocations,
   type LocationAssociation, type LocationBounds, type LocationHistory, type LocationPoint, type LocationSubject,
@@ -22,11 +20,6 @@ export interface SourceRecord {
 export interface PostRecord extends SourceRecord {
   /** Verified latest write, when available. */
   order?: number
-}
-
-export interface MediaRecord extends SourceRecord {
-  /** Counts only when true. Never taken from the record. */
-  authorized: boolean
 }
 
 export interface PostAnnotation {
@@ -59,7 +52,6 @@ export interface PostMedia {
   alt?: string
   aspectRatio?: { width: number; height: number }
   role?: string
-  credit?: { name?: string; uri?: string }
   /** The record the item came from. */
   source: { uri: string; cid: string }
 }
@@ -85,13 +77,12 @@ export interface PostView {
   links: { uri: string; name?: string }[]
   media: PostMedia[]
   places: LocationPoint[]
-  /** The original and the Media records that were joined to it, unchanged. */
-  source: { value: unknown; media: { uri: string; cid: string; value: unknown }[] }
+  /** Original JSON including fields unknown to this reader. */
+  source: { value: unknown }
 }
 
 export interface PostQuery {
   posts: readonly PostRecord[]
-  media?: readonly MediaRecord[]
   /** In the form `queryPostLocations` takes. */
   locations?: readonly LocationAssociation[]
   /** From `applyLocationEvidence`. */
@@ -116,44 +107,30 @@ type Content = Pick<PostView, 'text' | 'langs' | 'annotations' | 'reply' | 'abou
 
 const BLUESKY_POST = 'app.bsky.feed.post'
 const POST = `${config.namespace}.post`
-const MEDIA = `${config.namespace}.media`
-
-// The two draft formats. They are checked against here and exported nowhere.
-const drafts = new Lexicons(['post', 'media'].map((name): LexiconDoc =>
-  JSON.parse(readFileSync(join(packageRoot, 'drafts', `${name}.json`), 'utf8').replaceAll('{ns}', config.namespace))))
-
-const POSTS = new Map<string, { schemas: Lexicons; decode: (record: Json, value: Json) => Content }>([
-  [BLUESKY_POST, { schemas: lexicons, decode: blueskyPost }],
-  [POST, { schemas: drafts, decode: nativePost }],
+const POSTS = new Map<string, (record: Json, value: Json) => Content>([
+  [BLUESKY_POST, blueskyPost],
+  [POST, nativePost],
 ])
 
 /**
- * Reads Bluesky posts and draft Iriai posts into one view. The caller says who
+ * Reads Bluesky posts and Iriai posts into one view. The caller says who
  * may see each record. Nothing is fetched, written or changed.
  */
 export function readPosts(query: PostQuery): PostResult {
-  const { posts, media = [], locations = [], history, account, bounds } = query
+  const { posts, locations = [], history, account, bounds } = query
   const unavailable = new Set(query.unavailable)
-
-  const facets = latest(media).flatMap((record) => {
-    const read = record?.authorized === true ? readRecord(record, (collection) => (collection === MEDIA ? drafts : undefined)) : undefined
-    if (!read) return []
-    const items = attempt(() => read.record.items.flatMap(mediaItem) as Item[])
-    return items ? [{ ...read, subject: read.record.subject as string, items }] : []
-  }).sort((a, b) => compareBytes(a.uri, b.uri))
 
   const shown = new Map<string, { view: PostView; core: LocationSubject }>()
   const empty = new Map<string, LocationSubject>()
   for (const input of latest(posts)) {
-    const read = readRecord(input, (collection) => POSTS.get(collection)?.schemas)
-    const content = read && attempt(() => POSTS.get(read.collection)!.decode(read.record, read.value as Json))
+    const read = readRecord(input)
+    const content = read && attempt(() => POSTS.get(read.collection)!(read.record, read.value as Json))
     // The schema accepts some dates that are no instant here, such as a leap second.
     const publishedAt = Date.parse(read?.record.createdAt)
     if (!read || !content || Number.isNaN(publishedAt)) continue
     const { uri, cid, owner, collection, value } = read
-    const joined = facets.filter((facet) => facet.owner === owner && facet.subject === uri)
-    const items = [{ uri, cid, items: content.media }, ...joined].flatMap((from) =>
-      from.items.flatMap((item) => available(item, unavailable)).map((item) => ({ ...item, source: { uri: from.uri, cid: from.cid } })))
+    const items = content.media.flatMap(item => available(item, unavailable))
+      .map(item => ({ ...item, source: { uri, cid } }))
     const core: LocationSubject = {
       uri, owner, visible: true, valid: true, mapping: { collection, kind: 'post' }, publishedAt,
       ...(input.order !== undefined && { order: input.order }),
@@ -164,7 +141,7 @@ export function readPosts(query: PostQuery): PostResult {
     }
     const view: PostView = {
       uri, cid, owner, collection, ...content, createdAt: new Date(publishedAt).toISOString(), media: items, places: [],
-      source: { value, media: joined.map((facet) => ({ uri: facet.uri, cid: facet.cid, value: facet.value })) },
+      source: { value },
     }
     shown.set(uri, { view, core })
   }
@@ -178,23 +155,22 @@ export function readPosts(query: PostQuery): PostResult {
 }
 
 /** One current input per URI: the last one wins, also when it is hidden or broken, so an older one never shows instead. */
-function latest<T extends SourceRecord>(records: readonly T[]): T[] {
+function latest(records: readonly PostRecord[]): PostRecord[] {
   return [...new Map(records.map((record) => [record?.uri, record])).values()]
 }
 
 /** Checks one input: complete, visible, at its own address, and valid in the schema of its collection. */
-function readRecord(input: SourceRecord | undefined, schemasFor: (collection: string) => Lexicons | undefined) {
+function readRecord(input: SourceRecord | undefined) {
   if (input?.visible !== true) return
   const { uri, cid, owner, value } = input
   const address = parseRecordAddress(uri)
   if (!address || address.repo !== owner) return
   const { collection } = address
-  const schemas = schemasFor(collection)
-  if (!schemas || !lexicons.validate('com.atproto.repo.strongRef', { uri, cid }).success) return
+  if (!POSTS.has(collection) || !lexicons.validate('com.atproto.repo.strongRef', { uri, cid }).success) return
   const record = attempt(() => {
     // The schema check wants decoded blobs. It works on a copy.
     const copy = jsonToLex(value as Parameters<typeof jsonToLex>[0]) as Json
-    schemas.assertValidRecord(collection, copy)
+    lexicons.assertValidRecord(collection, copy)
     return copy
   })
   if (record) return { uri, cid, owner, collection, value, record }
@@ -227,7 +203,7 @@ function nativePost(record: Json): Content {
     annotations: [],
     about: (record.about ?? []).map(({ uri }: Json) => ({ uri })),
     links: (record.uris ?? []).map((link: Json) => pick(link, ['uri', 'name'])),
-    media: [],
+    media: (record.media ?? []).flatMap(mediaItem),
   }
 }
 
@@ -280,20 +256,20 @@ function blueskyImage(item: Json): Item {
   return { kind: 'image', file: blobFile(item.image, 'image/*'), ...shape(item) }
 }
 
-/** One item of a draft Media record, or none for a kind this reader does not know. */
+/** One item of the native media list, or none for a kind this reader does not know. */
 function mediaItem(item: Json): Item[] {
   switch (item.$type) {
-    case `${MEDIA}#image`:
-      return [{ kind: 'image', file: blobFile(item.image, 'image/*'), ...shape(item), ...role(item), ...credit(item) }]
-    case `${MEDIA}#video`:
-      return [{ kind: 'video', file: blobFile(item.video, 'video/*'), posters: posterBlob(item), ...shape(item), ...credit(item) }]
-    case `${MEDIA}#externalImage`:
-      return [{ kind: 'image', file: externalFile(item, 'image/*'), ...shape(item), ...role(item), ...credit(item) }]
-    case `${MEDIA}#externalVideo`:
+    case `${defsNsid}#image`:
+      return [{ kind: 'image', file: blobFile(item.image, 'image/*'), ...shape(item), ...role(item) }]
+    case `${defsNsid}#video`:
+      return [{ kind: 'video', file: blobFile(item.video, 'video/*'), posters: posterBlob(item), ...shape(item) }]
+    case `${defsNsid}#externalImage`:
+      return [{ kind: 'image', file: externalFile(item, 'image/*'), ...shape(item), ...role(item) }]
+    case `${defsNsid}#externalVideo`:
       return [{
         kind: 'video', file: externalFile(item, 'video/*'),
         posters: [...posterBlob(item), ...(item.externalPoster ? [externalFile(item.externalPoster, 'image/*')] : [])],
-        ...shape(item), ...credit(item),
+        ...shape(item),
       }]
     default: return []
   }
@@ -309,10 +285,6 @@ function shape(item: Json): Partial<Item> {
 
 function role(item: Json): Partial<Item> {
   return pick(item, ['role'])
-}
-
-function credit(item: Json): Partial<Item> {
-  return item.credit ? { credit: pick(item.credit, ['name', 'uri']) } : {}
 }
 
 function blobFile(blob: BlobRef, accept: string): MediaFile {
@@ -341,8 +313,4 @@ function available({ posters = [], ...item }: Item, unavailable: Set<string>): O
   if (unavailable.has(item.file.cid)) return []
   const poster = posters.find(({ cid }) => !unavailable.has(cid))
   return [{ ...item, ...(poster && { poster }) }]
-}
-
-function compareBytes(a: string, b: string): number {
-  return Buffer.compare(Buffer.from(a), Buffer.from(b))
 }

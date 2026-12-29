@@ -1,4 +1,4 @@
-export { config, defsNsid, eventSidecarNsid, lexicons } from './contracts.js'
+export { config, defsNsid, locationNsid, lexicons } from './contracts.js'
 export {
   ADDRESS,
   FSQ,
@@ -6,12 +6,11 @@ export {
   HTHREE,
   LOCATION_TYPES,
   checkLocation,
-  compatibilityLocations,
   isKnownLocationType,
   resolveLocation,
   type ResolvedLocation,
 } from './location.js'
-export { checkEventUri, validateEventSidecar, type EventSidecar, type SidecarValidation } from './sidecar.js'
+export { matchFacet } from './facets.js'
 export { findPlace, namedPlaces, type NamedPlace, type NamedPlaceList } from './places.js'
 export {
   buildSeedRecords,
@@ -37,7 +36,6 @@ export { cleanupSidecars, type CleanupRecord, type CleanupRepository, type Clean
 export {
   readPosts,
   type MediaFile,
-  type MediaRecord,
   type PostAnnotation,
   type PostFeature,
   type PostMedia,

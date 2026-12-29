@@ -1,7 +1,7 @@
 {
   "lexicon": 1,
   "id": "{ns}.post",
-  "description": "A post by an account: words, with pictures or video in a media facet record of the same record key.",
+  "description": "A publication with optional text and ordered media.",
   "defs": {
     "main": {
       "type": "record",
@@ -40,18 +40,28 @@
             "type": "array",
             "items": {
               "type": "ref",
-              "ref": "#link"
+              "ref": "{ns}.defs#link"
             },
             "description": "Links for the post, such as where it was first published."
-          },
-          "extra": {
-            "type": "unknown",
-            "description": "A detail that no format describes and that nothing reads, as an object this format does not describe. A reader keeps it and passes it on unchanged."
           },
           "createdAt": {
             "type": "string",
             "format": "datetime",
             "description": "Client-declared timestamp when the post was first published."
+          },
+          "media": {
+            "type": "array",
+            "description": "Images and videos in display order.",
+            "items": {
+              "type": "union",
+              "closed": false,
+              "refs": [
+                "{ns}.defs#image",
+                "{ns}.defs#video",
+                "{ns}.defs#externalImage",
+                "{ns}.defs#externalVideo"
+              ]
+            }
           }
         }
       }
@@ -64,26 +74,11 @@
       "properties": {
         "uri": {
           "type": "string",
-          "format": "at-uri"
+          "format": "at-uri",
+          "description": "Full AT URI of the record."
         }
-      }
-    },
-    "link": {
-      "type": "object",
-      "description": "A link with an optional display name.",
-      "required": [
-        "uri"
-      ],
-      "properties": {
-        "uri": {
-          "type": "string",
-          "format": "uri"
-        },
-        "name": {
-          "type": "string",
-          "maxLength": 640
-        }
-      }
+      },
+      "description": "One record discussed in the post."
     }
   }
 }

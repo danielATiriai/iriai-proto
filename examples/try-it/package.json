@@ -2,9 +2,8 @@
   "name": "iriai-proto-try-it",
   "private": true,
   "type": "module",
-  "description": "Twenty-line PlaceProto example: build the v0.1.0 contracts from the pinned release and query live Japantown events.",
+  "description": "Build the local contracts and validate a community event and its Location.",
   "scripts": {
-    "release": "node get-release.mjs",
     "build": "lex build --lexicons lexicons --out src/lexicons --clear --index-file && tsc -p tsconfig.json",
     "start": "node dist/index.js"
   },

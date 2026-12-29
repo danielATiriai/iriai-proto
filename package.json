@@ -2,7 +2,7 @@
   "name": "@iriai/proto",
   "version": "0.1.0",
   "private": true,
-  "description": "IriaiProto record contracts: the PlaceProto event sidecar, the shared Location definition, fixtures and the named-place list.",
+  "description": "IriaiProto experimental record contracts, Location helpers and Post reader.",
   "type": "module",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
@@ -38,5 +38,13 @@
     "@atproto/lex-resolver": "0.3.2",
     "@types/node": "22.20.5",
     "typescript": "5.9.3"
-  }
+  },
+  "files": [
+    "dist/src",
+    "lexicons",
+    "lexicons.json",
+    "iriai-proto.config.json",
+    "places",
+    "seeds"
+  ]
 }

@@ -1,20 +1,17 @@
 import { app, community } from './lexicons/index.js'
 
-const peacePlaza = { latitude: '37.785054', longitude: '-122.429827' }
-const query = new URLSearchParams({ ...peacePlaza, radiusMeters: '1000', limit: '20' })
-const queryUrl = process.env.QUERY_URL ?? 'https://query.iriai.app'
+const repo = 'did:example:walks'
+const key = '3lzkvx7ysb22c'
+const event = community.lexicon.calendar.event.$parse({
+  $type: 'community.lexicon.calendar.event',
+  name: 'Sample walk',
+  createdAt: '2026-12-01T00:00:00Z',
+})
+const association = app.iriai.proto.location.$parse({
+  $type: 'app.iriai.proto.location',
+  subject: `at://${repo}/${event.$type}/${key}`,
+  location: { $type: 'community.lexicon.location.geo', latitude: '37', longitude: '-122' },
+})
 
-const response = await fetch(`${queryUrl}/xrpc/app.iriai.proto.queryEvents?${query}`)
-if (!response.ok) throw new Error(`queryEvents answered ${response.status}: ${await response.text()}`)
-const { events } = (await response.json()) as { events: unknown[] }
-
-for (const item of events) {
-  const view = app.iriai.proto.defs.eventView.$parse(item)
-  const event = community.lexicon.calendar.event.$parse(view.event)
-  app.iriai.proto.event.$parse({ $type: 'app.iriai.proto.event', eventUri: view.eventUri, location: view.location })
-  const place = (view.location as { name?: string }).name ?? view.location.$type
-  console.log(`${event.startsAt ?? 'no start time'}  ${event.name}  at ${place}`)
-  console.log(`  ${view.uri}`)
-}
-
-console.log(`${events.length} PlaceProto events within 1 km of Japantown Peace Plaza`)
+console.log(event.name, association.subject)
+console.log(`at://${repo}/${association.$type}/${key}`, association.location)

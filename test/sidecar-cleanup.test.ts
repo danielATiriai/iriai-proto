@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { it } from 'node:test'
-import { cleanupSidecars, config, eventSidecarNsid, type CleanupRecord, type CleanupRepository } from '../src/index.js'
+import { cleanupSidecars, config, type CleanupRecord, type CleanupRepository } from '../src/index.js'
 
 const repo = 'did:example:cafe'
 const uri = (collection: string, key = 'k') => `at://${repo}/${collection}/${key}`
@@ -103,7 +103,7 @@ it('withholds a matching link when its other endpoint lacks a DID authority', as
 it('removes all matching legacy sidecars including orphans on retry', async () => {
   const event = core(config.communityEventCollection)
   const repository = new Repository(...['a', 'b'].map(key => ({
-    uri: uri(eventSidecarNsid, key), kind: 'legacy' as const, eventUri: event.uri, write: key,
+    uri: uri(`${config.namespace}.event`, key), kind: 'legacy' as const, eventUri: event.uri, write: key,
   })))
   assert.equal((await cleanupSidecars(repository, event)).complete, true)
   assert.equal(repository.records.size, 0)
